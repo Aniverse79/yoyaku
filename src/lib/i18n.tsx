@@ -115,6 +115,9 @@ export interface Dictionary {
   toastDateConfirmed: (dateLabel: string) => string;
   toastConfirmationCleared: string;
   scrollTableHint: string;
+  switchRowsCols: string;
+  attendeeColumn: string;
+  totalRow: string;
 }
 
 const dictionaries: Record<Locale, Dictionary> = {
@@ -230,6 +233,9 @@ const dictionaries: Record<Locale, Dictionary> = {
     toastDateConfirmed: (dateLabel) => `「${dateLabel}」 일정이 확정되었습니다!`,
     toastConfirmationCleared: "일정 확정이 해제되었습니다.",
     scrollTableHint: "좌우로 스크롤하여 전체 응답을 확인하세요",
+    switchRowsCols: "행·열 전환",
+    attendeeColumn: "참석자",
+    totalRow: "합계",
   },
   ja: {
     appName: "Yoyaku",
@@ -343,6 +349,9 @@ const dictionaries: Record<Locale, Dictionary> = {
     toastDateConfirmed: (dateLabel) => `「${dateLabel}」に日程を確定しました！`,
     toastConfirmationCleared: "日程の確定を解除しました。",
     scrollTableHint: "横にスクロールして全員の回答を確認できます",
+    switchRowsCols: "縦横を切り替える",
+    attendeeColumn: "参加者",
+    totalRow: "合計",
   },
   en: {
     appName: "Yoyaku",
@@ -460,6 +469,9 @@ const dictionaries: Record<Locale, Dictionary> = {
     toastDateConfirmed: (dateLabel) => `Confirmed "${dateLabel}"!`,
     toastConfirmationCleared: "Schedule confirmation cleared.",
     scrollTableHint: "Swipe horizontally to see all responses",
+    switchRowsCols: "Switch rows and columns",
+    attendeeColumn: "Attendee",
+    totalRow: "Total",
   },
 };
 

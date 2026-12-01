@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
+  ArrowLeftRight,
   CalendarCheck2,
   CalendarPlus,
   Check,
@@ -42,21 +43,30 @@ function escapeCsvCell(value: string): string {
   return str;
 }
 
+/** Splits "12/24(木) 19:00~" into two clean stacked lines for column headers */
+function formatDateHeaderLines(label: string): [string, string | null] {
+  const idx = label.indexOf(" ");
+  if (idx > 0 && idx < label.length - 1) {
+    return [label.slice(0, idx), label.slice(idx + 1)];
+  }
+  return [label, null];
+}
+
 function StatusSymbol({ status }: { status?: AttendanceStatus }) {
   if (status === "ok") {
     return (
       <span
-        className="inline-flex items-center justify-center text-[#1aa34a]"
+        className="inline-flex items-center justify-center text-[#1ca64c]"
         aria-label="Available"
       >
-        <Check className="h-6 w-6" strokeWidth={3.2} />
+        <Check className="h-6 w-6" strokeWidth={3.4} />
       </span>
     );
   }
   if (status === "maybe") {
     return (
       <span
-        className="inline-flex items-center justify-center text-2xl font-extrabold text-[#93bfa1]"
+        className="inline-flex items-center justify-center text-2xl leading-none font-extrabold text-[#a7ccb2]"
         aria-label="Maybe"
       >
         ?
@@ -66,10 +76,10 @@ function StatusSymbol({ status }: { status?: AttendanceStatus }) {
   if (status === "ng") {
     return (
       <span
-        className="inline-flex items-center justify-center text-[#d2d7d5]"
+        className="inline-flex items-center justify-center text-[#dcdfe0]"
         aria-label="Unavailable"
       >
-        <X className="h-6 w-6" strokeWidth={3.2} />
+        <X className="h-6 w-6" strokeWidth={3.4} />
       </span>
     );
   }
@@ -83,6 +93,11 @@ export function EventView({ initialEvent, justCreated = false }: EventViewProps)
   const [shareUrl, setShareUrl] = useState("");
   const [copied, setCopied] = useState(false);
   const [confirmingDateId, setConfirmingDateId] = useState<number | null>(null);
+
+  // Default to Attendee-rows / Date-columns / Comment-right layout (matches mobile Chouseisan view)
+  const [layoutMode, setLayoutMode] = useState<"attendeeRows" | "dateRows">(
+    "attendeeRows"
+  );
 
   // Toast notification state
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -367,14 +382,6 @@ export function EventView({ initialEvent, justCreated = false }: EventViewProps)
   };
 
   const handleDownloadCsv = () => {
-    const headerRow = [
-      t.scheduleColumn,
-      "✓",
-      "?",
-      "X",
-      ...event.participants.map((p) => p.name),
-    ];
-
     const symbolForCsv = (st?: AttendanceStatus) => {
       if (st === "ok") return "○";
       if (st === "maybe") return "△";
@@ -382,27 +389,30 @@ export function EventView({ initialEvent, justCreated = false }: EventViewProps)
       return "-";
     };
 
-    const dateRows = event.dates.map((date) => {
-      const st = dateStats.get(date.id) ?? { ok: 0, maybe: 0, ng: 0 };
-      const prefix = date.id === event.confirmedDateId ? "★ " : "";
-      return [
-        `${prefix}${date.label}`,
-        String(st.ok),
-        String(st.maybe),
-        String(st.ng),
-        ...event.participants.map((p) => symbolForCsv(p.responses[date.id])),
-      ];
-    });
-
-    const commentRow = [
+    const headerRow = [
+      t.attendeeColumn,
+      ...event.dates.map((d) =>
+        d.id === event.confirmedDateId ? `★ ${d.label}` : d.label
+      ),
       t.commentRow,
-      "",
-      "",
-      "",
-      ...event.participants.map((p) => p.comment),
     ];
 
-    const lines = [headerRow, ...dateRows, commentRow].map((row) =>
+    const participantRows = event.participants.map((p) => [
+      p.name,
+      ...event.dates.map((d) => symbolForCsv(p.responses[d.id])),
+      p.comment,
+    ]);
+
+    const summaryRow = [
+      t.totalRow,
+      ...event.dates.map((d) => {
+        const st = dateStats.get(d.id) ?? { ok: 0, maybe: 0, ng: 0 };
+        return `○${st.ok} △${st.maybe} ×${st.ng}`;
+      }),
+      "",
+    ];
+
+    const lines = [headerRow, ...participantRows, summaryRow].map((row) =>
       row.map(escapeCsvCell).join(",")
     );
 
@@ -424,16 +434,16 @@ export function EventView({ initialEvent, justCreated = false }: EventViewProps)
     : undefined;
 
   return (
-    <div className="min-h-[calc(100vh-3.5rem)] bg-[#f6f7f6] pb-28 sm:pb-20">
-      {/* Top white event summary section */}
-      <section className="border-b border-slate-200/80 bg-white">
-        <div className="mx-auto max-w-5xl px-4 py-7 sm:px-6 sm:py-10">
+    <div className="min-h-[calc(100vh-3.5rem)] bg-white pb-28 sm:pb-20">
+      {/* Top event summary section */}
+      <section className="border-b border-slate-200 bg-white">
+        <div className="mx-auto max-w-5xl px-4 py-6 sm:px-6 sm:py-8">
           {/* Just created banner */}
           {showCreatedBanner && (
-            <div className="animate-fade-slide mb-6 rounded-xl border border-[#3fa435]/35 bg-[#eef8ec] p-4 sm:p-5">
+            <div className="animate-fade-slide mb-5 rounded-xl border border-[#36a12d]/35 bg-[#eef8ec] p-4 sm:p-5">
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <h2 className="text-sm font-bold text-[#276d20] sm:text-base">
+                  <h2 className="text-sm font-bold text-[#246b1e] sm:text-base">
                     {t.createdBannerTitle}
                   </h2>
                   <p className="mt-1 text-xs text-[#376b31] sm:text-sm">
@@ -455,12 +465,12 @@ export function EventView({ initialEvent, justCreated = false }: EventViewProps)
                   readOnly
                   value={shareUrl}
                   onFocus={(e) => e.currentTarget.select()}
-                  className="flex-1 rounded-lg border border-[#3fa435]/30 bg-white px-3 py-2 font-mono text-xs text-slate-700 outline-none sm:text-sm"
+                  className="flex-1 rounded-lg border border-[#36a12d]/30 bg-white px-3 py-2 font-mono text-xs text-slate-700 outline-none sm:text-sm"
                 />
                 <button
                   type="button"
                   onClick={handleCopyUrl}
-                  className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-[#3fa435] px-4 py-2 text-xs font-bold text-white transition-all hover:bg-[#338a2a] active:scale-[0.98] sm:text-sm"
+                  className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-[#36a12d] px-4 py-2 text-xs font-bold text-white transition-all hover:bg-[#2d8725] active:scale-[0.98] sm:text-sm"
                 >
                   {copied ? (
                     <Check className="h-4 w-4" />
@@ -474,12 +484,12 @@ export function EventView({ initialEvent, justCreated = false }: EventViewProps)
           )}
 
           {/* Event header */}
-          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
+          <div className="flex flex-col justify-between gap-3.5 sm:flex-row sm:items-start">
             <div>
               <h1 className="text-2xl font-bold tracking-tight text-slate-800 sm:text-3xl">
                 {event.title}
               </h1>
-              <div className="mt-2.5 flex items-center gap-1.5 text-sm text-slate-500">
+              <div className="mt-2 flex items-center gap-1.5 text-sm text-slate-500">
                 <Users className="h-4 w-4 text-slate-400" />
                 <span>{t.respondentsCount(event.participants.length)}</span>
               </div>
@@ -489,10 +499,10 @@ export function EventView({ initialEvent, justCreated = false }: EventViewProps)
               <button
                 type="button"
                 onClick={handleCopyUrl}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition-all hover:border-[#3fa435] hover:text-[#2e7d26] active:scale-[0.98] sm:text-sm"
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-all hover:border-[#36a12d] hover:text-[#287821] active:scale-[0.98] sm:px-3.5 sm:py-2 sm:text-sm"
               >
                 {copied ? (
-                  <Check className="h-4 w-4 text-[#3fa435]" />
+                  <Check className="h-4 w-4 text-[#36a12d]" />
                 ) : (
                   <Copy className="h-4 w-4 text-slate-400" />
                 )}
@@ -501,7 +511,7 @@ export function EventView({ initialEvent, justCreated = false }: EventViewProps)
 
               <Link
                 href={`/e/${event.id}/edit`}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition-all hover:border-slate-300 hover:bg-slate-50 active:scale-[0.98] sm:text-sm"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-all hover:border-slate-300 hover:bg-slate-50 active:scale-[0.98] sm:px-3.5 sm:py-2 sm:text-sm"
               >
                 <Pencil className="h-3.5 w-3.5 text-slate-400" />
                 <span>{t.editEvent}</span>
@@ -510,18 +520,18 @@ export function EventView({ initialEvent, justCreated = false }: EventViewProps)
           </div>
 
           {event.memo && (
-            <div className="mt-5 whitespace-pre-wrap text-sm leading-relaxed text-slate-600 sm:text-base">
+            <div className="mt-4 whitespace-pre-wrap text-sm leading-relaxed text-slate-600 sm:text-base">
               {event.memo}
             </div>
           )}
 
           {/* Confirmed Schedule Banner */}
           {confirmedDate && (
-            <div className="animate-pop mt-6 overflow-hidden rounded-2xl border border-[#3fa435]/40 bg-gradient-to-br from-[#eef9f0] via-white to-[#f2fbf3] p-5 shadow-xs sm:p-6">
+            <div className="animate-pop mt-5 overflow-hidden rounded-2xl border border-[#36a12d]/40 bg-gradient-to-br from-[#eef9f0] via-white to-[#f2fbf3] p-4 shadow-xs sm:p-5">
               <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-                <div className="space-y-1.5">
+                <div className="space-y-1">
                   <div className="flex items-center gap-2">
-                    <span className="inline-flex items-center gap-1 rounded-full bg-[#3fa435] px-2.5 py-0.5 text-xs font-bold text-white shadow-2xs">
+                    <span className="inline-flex items-center gap-1 rounded-full bg-[#36a12d] px-2.5 py-0.5 text-xs font-bold text-white shadow-2xs">
                       <Sparkles className="h-3 w-3" />
                       <span>{t.confirmedBannerLabel}</span>
                     </span>
@@ -554,7 +564,7 @@ export function EventView({ initialEvent, justCreated = false }: EventViewProps)
                     href={confirmedGoogleCalUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#3fa435] px-4 py-2.5 text-xs font-bold text-white shadow-xs transition-all hover:bg-[#338a2a] hover:shadow-sm active:scale-[0.98] sm:text-sm"
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#36a12d] px-4 py-2.5 text-xs font-bold text-white shadow-xs transition-all hover:bg-[#2d8725] hover:shadow-sm active:scale-[0.98] sm:text-sm"
                   >
                     <CalendarPlus className="h-4 w-4" />
                     <span>{t.addToGoogleCalendar}</span>
@@ -564,7 +574,7 @@ export function EventView({ initialEvent, justCreated = false }: EventViewProps)
                   <button
                     type="button"
                     onClick={handleDownloadIcs}
-                    className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#3fa435]/35 bg-white px-3.5 py-2.5 text-xs font-semibold text-[#236a1c] transition-all hover:bg-[#eef8ec] active:scale-[0.98] sm:text-sm"
+                    className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#36a12d]/35 bg-white px-3.5 py-2.5 text-xs font-semibold text-[#236a1c] transition-all hover:bg-[#eef8ec] active:scale-[0.98] sm:text-sm"
                   >
                     <CalendarCheck2 className="h-4 w-4" />
                     <span>{t.downloadIcs}</span>
@@ -577,206 +587,331 @@ export function EventView({ initialEvent, justCreated = false }: EventViewProps)
       </section>
 
       {/* Date Proposals / Attendance Table section */}
-      <section className="mx-auto max-w-5xl px-4 pt-7 sm:px-6 sm:pt-8">
-        <div className="mb-3 flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
-          <div>
-            <div className="flex items-center gap-2.5">
-              <span className="inline-block h-5 w-1 rounded-xs bg-slate-600" />
-              <h2 className="text-lg font-bold text-slate-700">
-                {t.dateProposalsHeading}
-              </h2>
-            </div>
-            <p className="mt-1.5 text-xs text-slate-500 sm:text-sm">
-              • {t.clickNameHint}
-            </p>
-          </div>
+      <section className="mx-auto max-w-5xl px-4 pt-6 sm:px-6 sm:pt-7">
+        {/* Heading + Switch rows and columns button */}
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <h2 className="text-lg font-extrabold text-slate-800 sm:text-xl">
+            {t.dateProposalsHeading}
+          </h2>
 
           <button
             type="button"
-            onClick={handleDownloadCsv}
-            className="inline-flex cursor-pointer items-center justify-center gap-1.5 self-start rounded-lg border border-slate-300 bg-[#eceeed] px-3.5 py-2 text-xs font-medium text-slate-700 transition-all hover:bg-[#e1e4e2] active:scale-[0.98] sm:self-auto sm:text-sm"
+            onClick={() =>
+              setLayoutMode((prev) =>
+                prev === "attendeeRows" ? "dateRows" : "attendeeRows"
+              )
+            }
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-slate-300 bg-[#f0f1f0] px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs transition-colors hover:bg-[#e5e7e6] active:scale-[0.98] sm:text-sm"
           >
-            <Download className="h-3.5 w-3.5 text-slate-500" />
-            <span>{t.downloadTable}</span>
+            <ArrowLeftRight className="h-3.5 w-3.5 text-slate-500" />
+            <span>{t.switchRowsCols}</span>
           </button>
         </div>
 
-        {/* Mobile swipe hint */}
-        {event.participants.length >= 3 && (
-          <p className="mb-2 text-[11px] font-medium text-slate-400 sm:hidden">
-            ← {t.scrollTableHint} →
-          </p>
-        )}
+        <p className="mb-4 text-xs text-slate-500 sm:text-sm">
+          • {t.clickNameHint}
+        </p>
 
-        {/* Matrix table */}
-        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-[0_1px_3px_rgba(0,0,0,0.04)]">
+        {/* Matrix Table */}
+        <div className="overflow-hidden border border-slate-200 bg-white">
           <div className="table-scroll overflow-x-auto">
-            <table className="w-full min-w-[560px] border-collapse text-center text-sm">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-50/80">
-                  <th className="sticky left-0 z-10 min-w-[175px] border-r border-slate-200 bg-slate-50 px-4 py-3 text-left font-bold text-slate-700 sm:min-w-[205px]">
-                    {t.scheduleColumn}
-                  </th>
-                  <th className="w-14 border-r border-slate-200 px-2.5 py-3 font-bold text-slate-700 sm:w-16">
-                    ✓
-                  </th>
-                  <th className="w-14 border-r border-slate-200 px-2.5 py-3 font-bold text-slate-700 sm:w-16">
-                    ?
-                  </th>
-                  <th className="w-14 border-r border-slate-200 px-2.5 py-3 font-bold text-slate-700 sm:w-16">
-                    X
-                  </th>
-                  {event.participants.map((p) => (
-                    <th
-                      key={p.id}
-                      className="min-w-[88px] max-w-[140px] border-r border-slate-200 px-3 py-3 font-bold last:border-r-0"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => openEditForm(p)}
-                        title={t.editFormTitle(p.name)}
-                        className="w-full cursor-pointer truncate text-[#9a6b2f] underline-offset-2 transition-colors hover:text-[#6f4b1d] hover:underline"
-                      >
-                        {p.name}
-                      </button>
+            {layoutMode === "attendeeRows" ? (
+              /* MODE 1 (DEFAULT): Attendees in rows, Dates in columns, Comment on the right */
+              <table className="w-full border-collapse text-center text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-[#f4f5f4]">
+                    <th className="sticky left-0 z-10 min-w-[96px] border-r border-slate-200 bg-[#f4f5f4] px-3 py-3 font-bold text-slate-700 sm:min-w-[120px]">
+                      {t.attendeeColumn}
                     </th>
-                  ))}
-                </tr>
-              </thead>
+                    {event.dates.map((date) => {
+                      const stat = dateStats.get(date.id) ?? {
+                        ok: 0,
+                        maybe: 0,
+                        ng: 0,
+                        isBest: false,
+                        okRatio: 0,
+                      };
+                      const isConfirmed = date.id === event.confirmedDateId;
+                      const [line1, line2] = formatDateHeaderLines(date.label);
+                      const colHeaderBg = isConfirmed
+                        ? "bg-[#e3f6e6]"
+                        : "bg-[#f4f5f4]";
 
-              <tbody>
-                {event.dates.map((date) => {
-                  const stat = dateStats.get(date.id) ?? {
-                    ok: 0,
-                    maybe: 0,
-                    ng: 0,
-                    isBest: false,
-                    okRatio: 0,
-                  };
-                  const isConfirmed = date.id === event.confirmedDateId;
-                  const rowBg = isConfirmed
-                    ? "bg-[#e3f6e6]"
-                    : stat.isBest
-                      ? "bg-[#eef9f0]"
-                      : "bg-white hover:bg-slate-50/50";
-                  const stickyBg = isConfirmed
-                    ? "bg-[#e3f6e6]"
-                    : stat.isBest
-                      ? "bg-[#eef9f0]"
-                      : "bg-white";
-
-                  return (
-                    <tr
-                      key={date.id}
-                      className={`group border-b border-slate-200 transition-colors ${rowBg}`}
-                    >
-                      <td
-                        className={`sticky left-0 z-10 border-r border-slate-200 px-4 py-3 text-left font-bold text-slate-700 ${stickyBg} ${
-                          isConfirmed
-                            ? "shadow-[inset_4px_0_0_0_#3fa435]"
-                            : ""
-                        }`}
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0 flex-1">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="leading-snug whitespace-pre-line">
-                                {date.label}
-                              </span>
-                              {isConfirmed ? (
-                                <span className="inline-flex items-center gap-0.5 rounded-full bg-[#3fa435] px-1.5 py-0.5 text-[10px] font-bold text-white">
-                                  <CheckCircle2 className="h-2.5 w-2.5" />
-                                  <span>{t.confirmedBadge}</span>
-                                </span>
-                              ) : (
-                                stat.isBest && (
-                                  <span className="rounded-full bg-[#3fa435]/15 px-1.5 py-0.5 text-[10px] font-bold text-[#247a1c]">
-                                    {t.bestDateBadge}
-                                  </span>
-                                )
+                      return (
+                        <th
+                          key={date.id}
+                          className={`min-w-[84px] border-r border-slate-200 px-2.5 py-2.5 align-middle font-bold text-slate-700 sm:min-w-[106px] ${colHeaderBg}`}
+                        >
+                          <div className="flex flex-col items-center gap-1">
+                            <div className="leading-snug text-xs sm:text-sm">
+                              <div>{line1}</div>
+                              {line2 && (
+                                <div className="font-semibold text-slate-600">
+                                  {line2}
+                                </div>
                               )}
                             </div>
 
-                            {/* Mini attendance ratio bar */}
                             {event.participants.length > 0 && (
-                              <div className="mt-1.5 h-1 w-full max-w-[110px] overflow-hidden rounded-full bg-slate-200/70">
-                                <div
-                                  className="h-full rounded-full bg-[#3fa435] transition-all duration-300"
-                                  style={{ width: `${stat.okRatio}%` }}
-                                />
+                              <div className="flex items-center gap-1.5 text-[10px] font-semibold text-slate-500">
+                                <span className="text-[#1ca64c]">
+                                  ✓{stat.ok}
+                                </span>
+                                <span className="text-[#7ca889]">
+                                  ?{stat.maybe}
+                                </span>
+                                <span className="text-slate-400">
+                                  ×{stat.ng}
+                                </span>
                               </div>
                             )}
+
+                            {isConfirmed ? (
+                              <span className="inline-flex items-center gap-0.5 rounded-full bg-[#36a12d] px-2 py-0.5 text-[10px] font-bold text-white">
+                                <CheckCircle2 className="h-2.5 w-2.5" />
+                                <span>{t.confirmedBadge}</span>
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={confirmingDateId !== null}
+                                onClick={() =>
+                                  handleConfirmDate(date.id, date.label)
+                                }
+                                className="cursor-pointer rounded border border-slate-300/80 bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-500 transition-colors hover:border-[#36a12d] hover:bg-[#eef8ec] hover:text-[#236f1c] disabled:opacity-40"
+                              >
+                                {t.confirmThisDate}
+                              </button>
+                            )}
                           </div>
+                        </th>
+                      );
+                    })}
+                    <th className="min-w-[130px] bg-[#f4f5f4] px-3 py-3 font-bold text-slate-700 sm:min-w-[180px]">
+                      {t.commentRow}
+                    </th>
+                  </tr>
+                </thead>
 
-                          {!isConfirmed && (
-                            <button
-                              type="button"
-                              disabled={confirmingDateId !== null}
-                              onClick={() =>
-                                handleConfirmDate(date.id, date.label)
-                              }
-                              className="shrink-0 cursor-pointer rounded-md border border-slate-200 bg-white/90 px-2 py-1 text-[11px] font-semibold text-slate-500 transition-all hover:border-[#3fa435] hover:bg-[#eef8ec] hover:text-[#236f1c] sm:opacity-70 sm:group-hover:opacity-100 disabled:opacity-40"
-                            >
-                              {t.confirmThisDate}
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                      <td className="border-r border-slate-200 px-2.5 py-3.5 font-semibold text-slate-700">
-                        {stat.ok}
-                      </td>
-                      <td className="border-r border-slate-200 px-2.5 py-3.5 font-medium text-slate-600">
-                        {stat.maybe}
-                      </td>
-                      <td className="border-r border-slate-200 px-2.5 py-3.5 font-medium text-slate-600">
-                        {stat.ng}
-                      </td>
-                      {event.participants.map((p) => (
-                        <td
-                          key={`${date.id}-${p.id}`}
-                          className="border-r border-slate-200 px-3 py-3.5 last:border-r-0"
-                        >
-                          <StatusSymbol status={p.responses[date.id]} />
-                        </td>
-                      ))}
-                    </tr>
-                  );
-                })}
-
-                {/* Comment row */}
-                <tr className="bg-white">
-                  <td className="sticky left-0 z-10 border-r border-slate-200 bg-white px-4 py-3.5 text-left font-bold text-slate-700">
-                    {t.commentRow}
-                  </td>
-                  <td className="border-r border-slate-200 px-2.5 py-3.5" />
-                  <td className="border-r border-slate-200 px-2.5 py-3.5" />
-                  <td className="border-r border-slate-200 px-2.5 py-3.5" />
+                <tbody>
                   {event.participants.map((p) => (
-                    <td
-                      key={`comment-${p.id}`}
-                      className="max-w-[150px] border-r border-slate-200 px-2.5 py-3 align-top text-xs leading-relaxed break-words whitespace-pre-wrap text-slate-600 last:border-r-0"
+                    <tr
+                      key={p.id}
+                      className="border-b border-slate-200 last:border-b-0"
                     >
-                      {p.comment || ""}
-                    </td>
+                      <td className="sticky left-0 z-10 border-r border-slate-200 bg-[#f7f8f7] px-3 py-3.5 font-bold">
+                        <button
+                          type="button"
+                          onClick={() => openEditForm(p)}
+                          title={t.editFormTitle(p.name)}
+                          className="w-full cursor-pointer break-words text-[#9a6b2f] underline-offset-2 transition-colors hover:text-[#6f4b1d] hover:underline"
+                        >
+                          {p.name}
+                        </button>
+                      </td>
+                      {event.dates.map((date) => {
+                        const stat = dateStats.get(date.id);
+                        const isConfirmed = date.id === event.confirmedDateId;
+                        const cellBg = isConfirmed
+                          ? "bg-[#e3f6e6]"
+                          : stat?.isBest
+                            ? "bg-[#eef9f0]"
+                            : "bg-white";
+                        return (
+                          <td
+                            key={`${p.id}-${date.id}`}
+                            className={`border-r border-slate-200 px-2.5 py-3.5 ${cellBg}`}
+                          >
+                            <StatusSymbol status={p.responses[date.id]} />
+                          </td>
+                        );
+                      })}
+                      <td className="bg-white px-3 py-3 text-center text-xs leading-relaxed break-words whitespace-pre-wrap text-slate-600">
+                        {p.comment || ""}
+                      </td>
+                    </tr>
                   ))}
-                </tr>
-              </tbody>
-            </table>
+                </tbody>
+              </table>
+            ) : (
+              /* MODE 2 (TOGGLED): Dates in rows, Attendees in columns, Comment row at bottom */
+              <table className="w-full min-w-[540px] border-collapse text-center text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-[#f4f5f4]">
+                    <th className="sticky left-0 z-10 min-w-[175px] border-r border-slate-200 bg-[#f4f5f4] px-4 py-3 text-left font-bold text-slate-700 sm:min-w-[205px]">
+                      {t.scheduleColumn}
+                    </th>
+                    <th className="w-12 border-r border-slate-200 px-2 py-3 font-bold text-slate-700">
+                      ✓
+                    </th>
+                    <th className="w-12 border-r border-slate-200 px-2 py-3 font-bold text-slate-700">
+                      ?
+                    </th>
+                    <th className="w-12 border-r border-slate-200 px-2 py-3 font-bold text-slate-700">
+                      X
+                    </th>
+                    {event.participants.map((p) => (
+                      <th
+                        key={p.id}
+                        className="min-w-[84px] max-w-[140px] border-r border-slate-200 px-3 py-3 font-bold last:border-r-0"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => openEditForm(p)}
+                          title={t.editFormTitle(p.name)}
+                          className="w-full cursor-pointer truncate text-[#9a6b2f] underline-offset-2 transition-colors hover:text-[#6f4b1d] hover:underline"
+                        >
+                          {p.name}
+                        </button>
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+
+                <tbody>
+                  {event.dates.map((date) => {
+                    const stat = dateStats.get(date.id) ?? {
+                      ok: 0,
+                      maybe: 0,
+                      ng: 0,
+                      isBest: false,
+                      okRatio: 0,
+                    };
+                    const isConfirmed = date.id === event.confirmedDateId;
+                    const rowBg = isConfirmed
+                      ? "bg-[#e3f6e6]"
+                      : stat.isBest
+                        ? "bg-[#eef9f0]"
+                        : "bg-white hover:bg-slate-50/50";
+                    const stickyBg = isConfirmed
+                      ? "bg-[#e3f6e6]"
+                      : stat.isBest
+                        ? "bg-[#eef9f0]"
+                        : "bg-white";
+
+                    return (
+                      <tr
+                        key={date.id}
+                        className={`group border-b border-slate-200 transition-colors ${rowBg}`}
+                      >
+                        <td
+                          className={`sticky left-0 z-10 border-r border-slate-200 px-4 py-3 text-left font-bold text-slate-700 ${stickyBg} ${
+                            isConfirmed
+                              ? "shadow-[inset_4px_0_0_0_#36a12d]"
+                              : ""
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="leading-snug whitespace-pre-line">
+                                  {date.label}
+                                </span>
+                                {isConfirmed ? (
+                                  <span className="inline-flex items-center gap-0.5 rounded-full bg-[#36a12d] px-1.5 py-0.5 text-[10px] font-bold text-white">
+                                    <CheckCircle2 className="h-2.5 w-2.5" />
+                                    <span>{t.confirmedBadge}</span>
+                                  </span>
+                                ) : (
+                                  stat.isBest && (
+                                    <span className="rounded-full bg-[#36a12d]/15 px-1.5 py-0.5 text-[10px] font-bold text-[#247a1c]">
+                                      {t.bestDateBadge}
+                                    </span>
+                                  )
+                                )}
+                              </div>
+
+                              {event.participants.length > 0 && (
+                                <div className="mt-1.5 h-1 w-full max-w-[110px] overflow-hidden rounded-full bg-slate-200/70">
+                                  <div
+                                    className="h-full rounded-full bg-[#36a12d] transition-all duration-300"
+                                    style={{ width: `${stat.okRatio}%` }}
+                                  />
+                                </div>
+                              )}
+                            </div>
+
+                            {!isConfirmed && (
+                              <button
+                                type="button"
+                                disabled={confirmingDateId !== null}
+                                onClick={() =>
+                                  handleConfirmDate(date.id, date.label)
+                                }
+                                className="shrink-0 cursor-pointer rounded border border-slate-200 bg-white/90 px-2 py-0.5 text-[11px] font-semibold text-slate-500 transition-all hover:border-[#36a12d] hover:bg-[#eef8ec] hover:text-[#236f1c] disabled:opacity-40"
+                              >
+                                {t.confirmThisDate}
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                        <td className="border-r border-slate-200 px-2 py-3.5 font-semibold text-slate-700">
+                          {stat.ok}
+                        </td>
+                        <td className="border-r border-slate-200 px-2 py-3.5 font-medium text-slate-600">
+                          {stat.maybe}
+                        </td>
+                        <td className="border-r border-slate-200 px-2 py-3.5 font-medium text-slate-600">
+                          {stat.ng}
+                        </td>
+                        {event.participants.map((p) => (
+                          <td
+                            key={`${date.id}-${p.id}`}
+                            className="border-r border-slate-200 px-3 py-3.5 last:border-r-0"
+                          >
+                            <StatusSymbol status={p.responses[date.id]} />
+                          </td>
+                        ))}
+                      </tr>
+                    );
+                  })}
+
+                  <tr className="bg-white">
+                    <td className="sticky left-0 z-10 border-r border-slate-200 bg-white px-4 py-3.5 text-left font-bold text-slate-700">
+                      {t.commentRow}
+                    </td>
+                    <td className="border-r border-slate-200 px-2 py-3.5" />
+                    <td className="border-r border-slate-200 px-2 py-3.5" />
+                    <td className="border-r border-slate-200 px-2 py-3.5" />
+                    {event.participants.map((p) => (
+                      <td
+                        key={`comment-${p.id}`}
+                        className="max-w-[150px] border-r border-slate-200 px-2.5 py-3 align-top text-xs leading-relaxed break-words whitespace-pre-wrap text-slate-600 last:border-r-0"
+                      >
+                        {p.comment || ""}
+                      </td>
+                    ))}
+                  </tr>
+                </tbody>
+              </table>
+            )}
           </div>
 
           {event.participants.length === 0 && (
-            <div className="border-t border-slate-100 bg-slate-50/50 px-4 py-4 text-center text-xs text-slate-500 sm:text-sm">
+            <div className="border-t border-slate-100 bg-slate-50/50 px-4 py-5 text-center text-xs text-slate-500 sm:text-sm">
               {t.noResponsesYet}
             </div>
           )}
         </div>
 
+        {/* Clean centered Download the table strip (just like Chouseisan mobile view) */}
+        <div className="mt-5 border-y border-slate-200 py-3.5 text-center">
+          <button
+            type="button"
+            onClick={handleDownloadCsv}
+            className="inline-flex cursor-pointer items-center justify-center gap-2 text-sm font-medium text-slate-600 transition-colors hover:text-[#287821]"
+          >
+            <Download className="h-4 w-4 text-slate-400" />
+            <span>{t.downloadTable}</span>
+          </button>
+        </div>
+
         {/* Big circular Chouseisan-style green Add Attendance button */}
-        <div className="mt-9 flex justify-center">
+        <div className="mt-8 flex justify-center">
           <button
             type="button"
             onClick={openAddForm}
-            className="flex h-40 w-40 cursor-pointer flex-col items-center justify-center rounded-full bg-[#3fa435] text-center text-lg leading-tight font-bold text-white shadow-md ring-4 ring-[#3fa435]/15 transition-all hover:scale-[1.04] hover:bg-[#338a2a] hover:shadow-lg hover:ring-[#3fa435]/25 active:scale-[0.97]"
+            className="flex h-36 w-36 cursor-pointer flex-col items-center justify-center rounded-full bg-[#4ca635] text-center text-lg leading-tight font-bold text-white shadow-md ring-4 ring-[#4ca635]/15 transition-all hover:scale-[1.04] hover:bg-[#3d8d29] hover:shadow-lg active:scale-[0.97] sm:h-40 sm:w-40"
           >
             <span>{t.addAttendanceLine1}</span>
             <span>{t.addAttendanceLine2}</span>
@@ -787,9 +922,9 @@ export function EventView({ initialEvent, justCreated = false }: EventViewProps)
         {formOpen && (
           <div
             ref={formRef}
-            className="animate-fade-slide mx-auto mt-10 max-w-2xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
+            className="animate-fade-slide mx-auto mt-9 max-w-2xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
           >
-            <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/70 px-6 py-4">
+            <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/80 px-6 py-4">
               <h3 className="text-base font-bold text-slate-800">
                 {editingParticipant
                   ? t.editFormTitle(editingParticipant.name)
@@ -828,7 +963,7 @@ export function EventView({ initialEvent, justCreated = false }: EventViewProps)
                     if (formError) setFormError(null);
                   }}
                   placeholder={t.namePlaceholder}
-                  className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-800 transition-colors outline-none focus:border-[#3fa435] focus:ring-2 focus:ring-[#3fa435]/15"
+                  className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-800 transition-colors outline-none focus:border-[#36a12d] focus:ring-2 focus:ring-[#36a12d]/15"
                 />
               </div>
 
@@ -885,8 +1020,8 @@ export function EventView({ initialEvent, justCreated = false }: EventViewProps)
                             }
                             className={`inline-flex cursor-pointer items-center justify-center gap-1 rounded-lg border px-3.5 py-2.5 text-xs font-bold transition-all active:scale-95 sm:py-2 ${
                               current === "ok"
-                                ? "border-[#3fa435] bg-[#3fa435] text-white shadow-xs"
-                                : "border-slate-200 bg-white text-slate-500 hover:border-[#3fa435]/50 hover:text-[#2e7d26]"
+                                ? "border-[#36a12d] bg-[#36a12d] text-white shadow-xs"
+                                : "border-slate-200 bg-white text-slate-500 hover:border-[#36a12d]/50 hover:text-[#287821]"
                             }`}
                           >
                             <Check className="h-3.5 w-3.5" strokeWidth={3} />
@@ -953,7 +1088,7 @@ export function EventView({ initialEvent, justCreated = false }: EventViewProps)
                   value={comment}
                   onChange={(e) => setComment(e.target.value)}
                   placeholder={t.commentPlaceholder}
-                  className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-800 transition-colors outline-none focus:border-[#3fa435] focus:ring-2 focus:ring-[#3fa435]/15"
+                  className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-800 transition-colors outline-none focus:border-[#36a12d] focus:ring-2 focus:ring-[#36a12d]/15"
                 />
               </div>
 
@@ -996,7 +1131,7 @@ export function EventView({ initialEvent, justCreated = false }: EventViewProps)
                   <button
                     type="submit"
                     disabled={saving || deleting}
-                    className="cursor-pointer rounded-lg bg-[#3fa435] px-6 py-2.5 text-sm font-bold text-white shadow-xs transition-all hover:bg-[#338a2a] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60"
+                    className="cursor-pointer rounded-lg bg-[#36a12d] px-6 py-2.5 text-sm font-bold text-white shadow-xs transition-all hover:bg-[#2d8725] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60"
                   >
                     {saving
                       ? t.saving
@@ -1021,7 +1156,7 @@ export function EventView({ initialEvent, justCreated = false }: EventViewProps)
               className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-semibold text-slate-700 active:scale-95"
             >
               {copied ? (
-                <Check className="h-4 w-4 text-[#3fa435]" />
+                <Check className="h-4 w-4 text-[#36a12d]" />
               ) : (
                 <Copy className="h-4 w-4 text-slate-500" />
               )}
@@ -1030,7 +1165,7 @@ export function EventView({ initialEvent, justCreated = false }: EventViewProps)
             <button
               type="button"
               onClick={openAddForm}
-              className="flex-1 cursor-pointer rounded-xl bg-[#3fa435] px-4 py-2.5 text-sm font-bold text-white shadow-xs active:scale-[0.98]"
+              className="flex-1 cursor-pointer rounded-xl bg-[#36a12d] px-4 py-2.5 text-sm font-bold text-white shadow-xs active:scale-[0.98]"
             >
               {t.addFormTitle}
             </button>
