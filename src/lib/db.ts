@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { createClient, type Client } from "@libsql/client";
+import type { Client } from "@libsql/client";
 import type {
   AttendanceStatus,
   EventDateItem,
@@ -11,20 +11,43 @@ import type {
 
 declare global {
   // eslint-disable-next-line no-var
-  var __yoyakuClient: Client | undefined;
+  var __yoyakuClientPromise: Promise<Client> | undefined;
   // eslint-disable-next-line no-var
   var __yoyakuSchemaReady: Promise<void> | undefined;
 }
 
-function createDbClient(): Client {
-  const tursoUrl = process.env.TURSO_DATABASE_URL?.trim();
-  const tursoToken = process.env.TURSO_AUTH_TOKEN?.trim();
+function cleanEnv(value: string | undefined): string {
+  if (!value) return "";
+  return value.trim().replace(/^["']|["']$/g, "");
+}
+
+async function createDbClient(): Promise<Client> {
+  const tursoUrl = cleanEnv(process.env.TURSO_DATABASE_URL);
+  const tursoToken = cleanEnv(process.env.TURSO_AUTH_TOKEN);
 
   if (tursoUrl) {
+    if (
+      !tursoUrl.startsWith("libsql://") &&
+      !tursoUrl.startsWith("https://") &&
+      !tursoUrl.startsWith("http://")
+    ) {
+      throw new Error(
+        "TURSO_DATABASE_URL must start with libsql:// or https:// (please check if URL and Auth Token were swapped in Vercel Environment Variables)."
+      );
+    }
+
+    // Use pure-JS HTTP client on Turso/Vercel to avoid any native sqlite binary issues
+    const { createClient } = await import("@libsql/client/http");
     return createClient({
       url: tursoUrl,
       authToken: tursoToken || undefined,
     });
+  }
+
+  if (process.env.VERCEL) {
+    throw new Error(
+      "TURSO_DATABASE_URL is not set in Vercel Environment Variables."
+    );
   }
 
   // Local development fallback: local SQLite file inside data/yoyaku.db
@@ -34,16 +57,20 @@ function createDbClient(): Client {
   }
   const localDbPath = path.join(dataDir, "yoyaku.db");
   const normalizedPath = localDbPath.replace(/\\/g, "/");
+  const { createClient } = await import("@libsql/client");
   return createClient({
     url: `file:${normalizedPath}`,
   });
 }
 
-function getClient(): Client {
-  if (!globalThis.__yoyakuClient) {
-    globalThis.__yoyakuClient = createDbClient();
+async function getClient(): Promise<Client> {
+  if (!globalThis.__yoyakuClientPromise) {
+    globalThis.__yoyakuClientPromise = createDbClient().catch((err) => {
+      globalThis.__yoyakuClientPromise = undefined;
+      throw err;
+    });
   }
-  return globalThis.__yoyakuClient;
+  return globalThis.__yoyakuClientPromise;
 }
 
 async function initSchema(client: Client): Promise<void> {
@@ -89,19 +116,26 @@ async function initSchema(client: Client): Promise<void> {
   await client.batch(statements, "write");
 
   // Safe migration for existing databases created before confirmed_date_id existed
-  const colsRes = await client.execute(`PRAGMA table_info(events)`);
-  const hasConfirmedCol = colsRes.rows.some(
-    (row) => String(row.name) === "confirmed_date_id"
-  );
-  if (!hasConfirmedCol) {
-    await client.execute(
-      `ALTER TABLE events ADD COLUMN confirmed_date_id INTEGER NULL`
+  try {
+    const colsRes = await client.execute(`PRAGMA table_info(events)`);
+    const hasConfirmedCol = colsRes.rows.some(
+      (row) => String(row.name) === "confirmed_date_id"
     );
+    if (!hasConfirmedCol) {
+      await client.execute(
+        `ALTER TABLE events ADD COLUMN confirmed_date_id INTEGER NULL`
+      );
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (!msg.toLowerCase().includes("duplicate column")) {
+      console.warn("Schema migration warning:", msg);
+    }
   }
 }
 
 async function getReadyClient(): Promise<Client> {
-  const client = getClient();
+  const client = await getClient();
   if (!globalThis.__yoyakuSchemaReady) {
     globalThis.__yoyakuSchemaReady = initSchema(client).catch((err) => {
       globalThis.__yoyakuSchemaReady = undefined;
@@ -299,7 +333,6 @@ export async function updateEvent(
       }
     }
 
-    // Clear confirmed_date_id if the confirmed date was removed
     if (
       existing.confirmedDateId !== null &&
       !keptDateIds.has(existing.confirmedDateId)

@@ -58,8 +58,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ id: event.id, event }, { status: 201 });
   } catch (error) {
     console.error("POST /api/events failed:", error);
+    const detail = error instanceof Error ? error.message : "Unknown error";
     return NextResponse.json(
-      { error: "Failed to create event." },
+      { error: `Failed to create event (${detail.slice(0, 160)})` },
       { status: 500 }
     );
   }
