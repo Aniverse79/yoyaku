@@ -52,6 +52,7 @@ async function initSchema(client: Client): Promise<void> {
       id TEXT PRIMARY KEY,
       title TEXT NOT NULL,
       memo TEXT NOT NULL DEFAULT '',
+      confirmed_date_id INTEGER NULL,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     )`,
@@ -86,6 +87,17 @@ async function initSchema(client: Client): Promise<void> {
   ];
 
   await client.batch(statements, "write");
+
+  // Safe migration for existing databases created before confirmed_date_id existed
+  const colsRes = await client.execute(`PRAGMA table_info(events)`);
+  const hasConfirmedCol = colsRes.rows.some(
+    (row) => String(row.name) === "confirmed_date_id"
+  );
+  if (!hasConfirmedCol) {
+    await client.execute(
+      `ALTER TABLE events ADD COLUMN confirmed_date_id INTEGER NULL`
+    );
+  }
 }
 
 async function getReadyClient(): Promise<Client> {
@@ -114,7 +126,7 @@ export async function getEventById(
   const client = await getReadyClient();
 
   const eventRes = await client.execute({
-    sql: `SELECT id, title, memo, created_at, updated_at FROM events WHERE id = ?`,
+    sql: `SELECT id, title, memo, confirmed_date_id, created_at, updated_at FROM events WHERE id = ?`,
     args: [eventId],
   });
 
@@ -177,10 +189,19 @@ export async function getEventById(
     };
   });
 
+  const rawConfirmed = eventRow.confirmed_date_id;
+  const confirmedDateId =
+    rawConfirmed !== null &&
+    rawConfirmed !== undefined &&
+    dates.some((d) => d.id === Number(rawConfirmed))
+      ? Number(rawConfirmed)
+      : null;
+
   return {
     id: String(eventRow.id),
     title: String(eventRow.title),
     memo: String(eventRow.memo),
+    confirmedDateId,
     dates,
     participants,
     createdAt: String(eventRow.created_at),
@@ -200,7 +221,7 @@ export async function createEvent(input: {
   const tx = await client.transaction("write");
   try {
     await tx.execute({
-      sql: `INSERT INTO events (id, title, memo, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`,
+      sql: `INSERT INTO events (id, title, memo, confirmed_date_id, created_at, updated_at) VALUES (?, ?, ?, NULL, ?, ?)`,
       args: [id, input.title, input.memo, now, now],
     });
 
@@ -278,11 +299,45 @@ export async function updateEvent(
       }
     }
 
+    // Clear confirmed_date_id if the confirmed date was removed
+    if (
+      existing.confirmedDateId !== null &&
+      !keptDateIds.has(existing.confirmedDateId)
+    ) {
+      await tx.execute({
+        sql: `UPDATE events SET confirmed_date_id = NULL WHERE id = ?`,
+        args: [eventId],
+      });
+    }
+
     await tx.commit();
   } catch (err) {
     await tx.rollback();
     throw err;
   }
+
+  return getEventById(eventId);
+}
+
+export async function setConfirmedDate(
+  eventId: string,
+  dateId: number | null
+): Promise<EventDetail | null> {
+  const client = await getReadyClient();
+  const existing = await getEventById(eventId);
+  if (!existing) {
+    return null;
+  }
+
+  if (dateId !== null && !existing.dates.some((d) => d.id === dateId)) {
+    throw new Error("INVALID_DATE_ID");
+  }
+
+  const now = new Date().toISOString();
+  await client.execute({
+    sql: `UPDATE events SET confirmed_date_id = ?, updated_at = ? WHERE id = ?`,
+    args: [dateId, now, eventId],
+  });
 
   return getEventById(eventId);
 }

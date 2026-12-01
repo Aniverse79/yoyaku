@@ -99,6 +99,22 @@ export interface Dictionary {
   ) => string;
   bestDateBadge: string;
   footerNote: string;
+  // Confirmed date & calendar export
+  confirmedBannerLabel: string;
+  confirmedAttendeesSummary: (okCount: number, maybeCount: number) => string;
+  addToGoogleCalendar: string;
+  downloadIcs: string;
+  confirmThisDate: string;
+  confirmedBadge: string;
+  unconfirmDate: string;
+  confirmDateConfirmDialog: (dateLabel: string) => string;
+  toastLinkCopied: string;
+  toastAttendanceAdded: string;
+  toastAttendanceUpdated: string;
+  toastAttendanceDeleted: string;
+  toastDateConfirmed: (dateLabel: string) => string;
+  toastConfirmationCleared: string;
+  scrollTableHint: string;
 }
 
 const dictionaries: Record<Locale, Dictionary> = {
@@ -195,6 +211,25 @@ const dictionaries: Record<Locale, Dictionary> = {
     },
     bestDateBadge: "최다 가능",
     footerNote: "회원가입 없이 누구나 쉽게 일정을 맞추는 출결표 도구",
+    confirmedBannerLabel: "최종 일정 확정",
+    confirmedAttendeesSummary: (okCount, maybeCount) =>
+      maybeCount > 0
+        ? `참석 가능 ${okCount}명 · 미정 ${maybeCount}명`
+        : `참석 가능 ${okCount}명`,
+    addToGoogleCalendar: "Google 캘린더에 추가",
+    downloadIcs: "Apple / 캘린더 (.ics)",
+    confirmThisDate: "확정",
+    confirmedBadge: "확정됨",
+    unconfirmDate: "확정 해제",
+    confirmDateConfirmDialog: (dateLabel) =>
+      `「${dateLabel}」을(를) 최종 일정으로 확정할까요?`,
+    toastLinkCopied: "공유 링크가 복사되었습니다!",
+    toastAttendanceAdded: "출결이 등록되었습니다!",
+    toastAttendanceUpdated: "출결이 수정되었습니다!",
+    toastAttendanceDeleted: "응답이 삭제되었습니다.",
+    toastDateConfirmed: (dateLabel) => `「${dateLabel}」 일정이 확정되었습니다!`,
+    toastConfirmationCleared: "일정 확정이 해제되었습니다.",
+    scrollTableHint: "좌우로 스크롤하여 전체 응답을 확인하세요",
   },
   ja: {
     appName: "Yoyaku",
@@ -289,6 +324,25 @@ const dictionaries: Record<Locale, Dictionary> = {
     },
     bestDateBadge: "最有力",
     footerNote: "登録不要でかんたんに日程を決められる出欠調整ツール",
+    confirmedBannerLabel: "日程が確定しました",
+    confirmedAttendeesSummary: (okCount, maybeCount) =>
+      maybeCount > 0
+        ? `参加可 ${okCount}人・未定 ${maybeCount}人`
+        : `参加可 ${okCount}人`,
+    addToGoogleCalendar: "Googleカレンダーに追加",
+    downloadIcs: "iPhone / カレンダー (.ics)",
+    confirmThisDate: "確定",
+    confirmedBadge: "確定",
+    unconfirmDate: "確定を解除",
+    confirmDateConfirmDialog: (dateLabel) =>
+      `「${dateLabel}」を最終日程として確定しますか？`,
+    toastLinkCopied: "共有URLをコピーしました！",
+    toastAttendanceAdded: "出欠を登録しました！",
+    toastAttendanceUpdated: "出欠を更新しました！",
+    toastAttendanceDeleted: "回答を削除しました。",
+    toastDateConfirmed: (dateLabel) => `「${dateLabel}」に日程を確定しました！`,
+    toastConfirmationCleared: "日程の確定を解除しました。",
+    scrollTableHint: "横にスクロールして全員の回答を確認できます",
   },
   en: {
     appName: "Yoyaku",
@@ -387,6 +441,25 @@ const dictionaries: Record<Locale, Dictionary> = {
     },
     bestDateBadge: "Top pick",
     footerNote: "Simple, sign-up-free group schedule polling",
+    confirmedBannerLabel: "Final Schedule Confirmed",
+    confirmedAttendeesSummary: (okCount, maybeCount) =>
+      maybeCount > 0
+        ? `${okCount} available · ${maybeCount} maybe`
+        : `${okCount} available`,
+    addToGoogleCalendar: "Add to Google Calendar",
+    downloadIcs: "Apple / Calendar (.ics)",
+    confirmThisDate: "Confirm",
+    confirmedBadge: "Confirmed",
+    unconfirmDate: "Unconfirm",
+    confirmDateConfirmDialog: (dateLabel) =>
+      `Confirm "${dateLabel}" as the final date?`,
+    toastLinkCopied: "Share link copied!",
+    toastAttendanceAdded: "Attendance submitted!",
+    toastAttendanceUpdated: "Attendance updated!",
+    toastAttendanceDeleted: "Response deleted.",
+    toastDateConfirmed: (dateLabel) => `Confirmed "${dateLabel}"!`,
+    toastConfirmationCleared: "Schedule confirmation cleared.",
+    scrollTableHint: "Swipe horizontally to see all responses",
   },
 };
 

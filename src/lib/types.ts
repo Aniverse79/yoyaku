@@ -21,6 +21,7 @@ export interface EventDetail {
   id: string;
   title: string;
   memo: string;
+  confirmedDateId: number | null;
   dates: EventDateItem[];
   participants: ParticipantItem[];
   createdAt: string;

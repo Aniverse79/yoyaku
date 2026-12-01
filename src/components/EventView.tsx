@@ -1,17 +1,26 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
+  CalendarCheck2,
+  CalendarPlus,
   Check,
+  CheckCircle2,
   Copy,
   Download,
+  ExternalLink,
   HelpCircle,
   Pencil,
+  Sparkles,
   Trash2,
   Users,
   X,
 } from "lucide-react";
+import {
+  buildGoogleCalendarUrl,
+  buildIcsContent,
+} from "@/lib/calendar-export";
 import { useI18n } from "@/lib/i18n";
 import { recordRecentEvent } from "@/lib/recent-events";
 import type {
@@ -73,6 +82,11 @@ export function EventView({ initialEvent, justCreated = false }: EventViewProps)
   const [showCreatedBanner, setShowCreatedBanner] = useState(justCreated);
   const [shareUrl, setShareUrl] = useState("");
   const [copied, setCopied] = useState(false);
+  const [confirmingDateId, setConfirmingDateId] = useState<number | null>(null);
+
+  // Toast notification state
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Attendance form state
   const [formOpen, setFormOpen] = useState(false);
@@ -89,10 +103,28 @@ export function EventView({ initialEvent, justCreated = false }: EventViewProps)
 
   const formRef = useRef<HTMLDivElement | null>(null);
 
+  const showToast = useCallback((message: string) => {
+    setToastMessage(message);
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = setTimeout(() => {
+      setToastMessage(null);
+    }, 2600);
+  }, []);
+
   useEffect(() => {
     setShareUrl(`${window.location.origin}/e/${event.id}`);
     recordRecentEvent(event.id, event.title);
   }, [event.id, event.title]);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
 
   const dateStats = useMemo(() => {
     const stats = event.dates.map((date) => {
@@ -112,36 +144,106 @@ export function EventView({ initialEvent, justCreated = false }: EventViewProps)
     const maxScore = stats.reduce((max, s) => (s.score > max ? s.score : max), 0);
     const statMap = new Map<
       number,
-      { ok: number; maybe: number; ng: number; isBest: boolean }
+      { ok: number; maybe: number; ng: number; isBest: boolean; okRatio: number }
     >();
+    const total = event.participants.length;
     for (const s of stats) {
       statMap.set(s.dateId, {
         ok: s.ok,
         maybe: s.maybe,
         ng: s.ng,
-        isBest: event.participants.length > 0 && maxScore > 0 && s.score === maxScore,
+        isBest: total > 0 && maxScore > 0 && s.score === maxScore,
+        okRatio: total > 0 ? Math.round((s.ok / total) * 100) : 0,
       });
     }
     return statMap;
   }, [event.dates, event.participants]);
 
+  const confirmedDate = useMemo(
+    () => event.dates.find((d) => d.id === event.confirmedDateId) ?? null,
+    [event.dates, event.confirmedDateId]
+  );
+
+  const confirmedGoogleCalUrl = useMemo(() => {
+    if (!confirmedDate) return "";
+    return buildGoogleCalendarUrl({
+      title: event.title,
+      dateLabel: confirmedDate.label,
+      memo: event.memo,
+      eventUrl: shareUrl,
+    });
+  }, [confirmedDate, event.title, event.memo, shareUrl]);
+
   const handleCopyUrl = async () => {
     const urlToCopy = shareUrl || `${window.location.origin}/e/${event.id}`;
     try {
       await navigator.clipboard.writeText(urlToCopy);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
     } catch {
-      // fallback for insecure contexts
       const input = document.createElement("input");
       input.value = urlToCopy;
       document.body.appendChild(input);
       input.select();
       document.execCommand("copy");
       document.body.removeChild(input);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
     }
+    setCopied(true);
+    showToast(t.toastLinkCopied);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  const handleConfirmDate = async (dateId: number | null, label?: string) => {
+    if (dateId !== null && label) {
+      const confirmed = window.confirm(t.confirmDateConfirmDialog(label));
+      if (!confirmed) return;
+    }
+
+    setConfirmingDateId(dateId ?? -1);
+    try {
+      const res = await fetch(`/api/events/${event.id}/confirm`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ confirmedDateId: dateId }),
+      });
+      const data = (await res.json()) as {
+        event?: EventDetail;
+        error?: string;
+      };
+      if (!res.ok || !data.event) {
+        showToast(data.error || t.genericError);
+        return;
+      }
+      setEvent(data.event);
+      if (dateId !== null && label) {
+        showToast(t.toastDateConfirmed(label));
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      } else {
+        showToast(t.toastConfirmationCleared);
+      }
+    } catch {
+      showToast(t.genericError);
+    } finally {
+      setConfirmingDateId(null);
+    }
+  };
+
+  const handleDownloadIcs = () => {
+    if (!confirmedDate) return;
+    const content = buildIcsContent({
+      title: event.title,
+      dateLabel: confirmedDate.label,
+      memo: event.memo,
+      eventUrl: shareUrl,
+    });
+    const blob = new Blob([content], { type: "text/calendar;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    const safeTitle = event.title.replace(/[\\/:*?"<>|]/g, "_").slice(0, 40);
+    link.download = `${safeTitle || "event"}.ics`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   };
 
   const openAddForm = () => {
@@ -157,7 +259,7 @@ export function EventView({ initialEvent, justCreated = false }: EventViewProps)
     setFormOpen(true);
     setTimeout(() => {
       formRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-    }, 50);
+    }, 60);
   };
 
   const openEditForm = (participant: ParticipantItem) => {
@@ -173,7 +275,7 @@ export function EventView({ initialEvent, justCreated = false }: EventViewProps)
     setFormOpen(true);
     setTimeout(() => {
       formRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-    }, 50);
+    }, 60);
   };
 
   const setAllStatus = (status: AttendanceStatus) => {
@@ -195,10 +297,11 @@ export function EventView({ initialEvent, justCreated = false }: EventViewProps)
 
     setSaving(true);
     try {
+      const isEditing = Boolean(editingParticipant);
       const endpoint = editingParticipant
         ? `/api/events/${event.id}/participants/${editingParticipant.id}`
         : `/api/events/${event.id}/participants`;
-      const method = editingParticipant ? "PATCH" : "POST";
+      const method = isEditing ? "PATCH" : "POST";
 
       const res = await fetch(endpoint, {
         method,
@@ -224,6 +327,7 @@ export function EventView({ initialEvent, justCreated = false }: EventViewProps)
       setFormOpen(false);
       setEditingParticipant(null);
       setSaving(false);
+      showToast(isEditing ? t.toastAttendanceUpdated : t.toastAttendanceAdded);
     } catch {
       setFormError(t.genericError);
       setSaving(false);
@@ -255,6 +359,7 @@ export function EventView({ initialEvent, justCreated = false }: EventViewProps)
       setFormOpen(false);
       setEditingParticipant(null);
       setDeleting(false);
+      showToast(t.toastAttendanceDeleted);
     } catch {
       setFormError(t.genericError);
       setDeleting(false);
@@ -279,8 +384,9 @@ export function EventView({ initialEvent, justCreated = false }: EventViewProps)
 
     const dateRows = event.dates.map((date) => {
       const st = dateStats.get(date.id) ?? { ok: 0, maybe: 0, ng: 0 };
+      const prefix = date.id === event.confirmedDateId ? "★ " : "";
       return [
-        date.label,
+        `${prefix}${date.label}`,
         String(st.ok),
         String(st.maybe),
         String(st.ng),
@@ -300,7 +406,6 @@ export function EventView({ initialEvent, justCreated = false }: EventViewProps)
       row.map(escapeCsvCell).join(",")
     );
 
-    // UTF-8 BOM ensures Excel opens Korean & Japanese characters cleanly
     const csvContent = `\uFEFF${lines.join("\r\n")}`;
     const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
@@ -314,14 +419,18 @@ export function EventView({ initialEvent, justCreated = false }: EventViewProps)
     URL.revokeObjectURL(url);
   };
 
+  const confirmedStat = confirmedDate
+    ? dateStats.get(confirmedDate.id)
+    : undefined;
+
   return (
-    <div className="min-h-[calc(100vh-3.5rem)] bg-[#f6f7f6] pb-20">
+    <div className="min-h-[calc(100vh-3.5rem)] bg-[#f6f7f6] pb-28 sm:pb-20">
       {/* Top white event summary section */}
       <section className="border-b border-slate-200/80 bg-white">
-        <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6 sm:py-10">
+        <div className="mx-auto max-w-5xl px-4 py-7 sm:px-6 sm:py-10">
           {/* Just created banner */}
           {showCreatedBanner && (
-            <div className="mb-6 rounded-xl border border-[#3fa435]/35 bg-[#eef8ec] p-4 sm:p-5">
+            <div className="animate-fade-slide mb-6 rounded-xl border border-[#3fa435]/35 bg-[#eef8ec] p-4 sm:p-5">
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <h2 className="text-sm font-bold text-[#276d20] sm:text-base">
@@ -351,7 +460,7 @@ export function EventView({ initialEvent, justCreated = false }: EventViewProps)
                 <button
                   type="button"
                   onClick={handleCopyUrl}
-                  className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-[#3fa435] px-4 py-2 text-xs font-bold text-white transition-colors hover:bg-[#338a2a] sm:text-sm"
+                  className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-[#3fa435] px-4 py-2 text-xs font-bold text-white transition-all hover:bg-[#338a2a] active:scale-[0.98] sm:text-sm"
                 >
                   {copied ? (
                     <Check className="h-4 w-4" />
@@ -367,7 +476,7 @@ export function EventView({ initialEvent, justCreated = false }: EventViewProps)
           {/* Event header */}
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
             <div>
-              <h1 className="text-2xl font-bold tracking-tight text-slate-700 sm:text-3xl">
+              <h1 className="text-2xl font-bold tracking-tight text-slate-800 sm:text-3xl">
                 {event.title}
               </h1>
               <div className="mt-2.5 flex items-center gap-1.5 text-sm text-slate-500">
@@ -380,7 +489,7 @@ export function EventView({ initialEvent, justCreated = false }: EventViewProps)
               <button
                 type="button"
                 onClick={handleCopyUrl}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition-colors hover:border-[#3fa435] hover:text-[#2e7d26] sm:text-sm"
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition-all hover:border-[#3fa435] hover:text-[#2e7d26] active:scale-[0.98] sm:text-sm"
               >
                 {copied ? (
                   <Check className="h-4 w-4 text-[#3fa435]" />
@@ -392,7 +501,7 @@ export function EventView({ initialEvent, justCreated = false }: EventViewProps)
 
               <Link
                 href={`/e/${event.id}/edit`}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 sm:text-sm"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition-all hover:border-slate-300 hover:bg-slate-50 active:scale-[0.98] sm:text-sm"
               >
                 <Pencil className="h-3.5 w-3.5 text-slate-400" />
                 <span>{t.editEvent}</span>
@@ -405,11 +514,70 @@ export function EventView({ initialEvent, justCreated = false }: EventViewProps)
               {event.memo}
             </div>
           )}
+
+          {/* Confirmed Schedule Banner */}
+          {confirmedDate && (
+            <div className="animate-pop mt-6 overflow-hidden rounded-2xl border border-[#3fa435]/40 bg-gradient-to-br from-[#eef9f0] via-white to-[#f2fbf3] p-5 shadow-xs sm:p-6">
+              <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+                <div className="space-y-1.5">
+                  <div className="flex items-center gap-2">
+                    <span className="inline-flex items-center gap-1 rounded-full bg-[#3fa435] px-2.5 py-0.5 text-xs font-bold text-white shadow-2xs">
+                      <Sparkles className="h-3 w-3" />
+                      <span>{t.confirmedBannerLabel}</span>
+                    </span>
+                    <button
+                      type="button"
+                      disabled={confirmingDateId !== null}
+                      onClick={() => handleConfirmDate(null)}
+                      className="cursor-pointer text-xs font-medium text-slate-400 underline-offset-2 transition-colors hover:text-slate-700 hover:underline disabled:opacity-50"
+                    >
+                      {t.unconfirmDate}
+                    </button>
+                  </div>
+
+                  <p className="text-xl font-extrabold tracking-tight text-[#1e6817] sm:text-2xl">
+                    {confirmedDate.label}
+                  </p>
+
+                  {confirmedStat && event.participants.length > 0 && (
+                    <p className="text-xs font-medium text-[#36722f] sm:text-sm">
+                      {t.confirmedAttendeesSummary(
+                        confirmedStat.ok,
+                        confirmedStat.maybe
+                      )}
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                  <a
+                    href={confirmedGoogleCalUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#3fa435] px-4 py-2.5 text-xs font-bold text-white shadow-xs transition-all hover:bg-[#338a2a] hover:shadow-sm active:scale-[0.98] sm:text-sm"
+                  >
+                    <CalendarPlus className="h-4 w-4" />
+                    <span>{t.addToGoogleCalendar}</span>
+                    <ExternalLink className="h-3.5 w-3.5 opacity-80" />
+                  </a>
+
+                  <button
+                    type="button"
+                    onClick={handleDownloadIcs}
+                    className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#3fa435]/35 bg-white px-3.5 py-2.5 text-xs font-semibold text-[#236a1c] transition-all hover:bg-[#eef8ec] active:scale-[0.98] sm:text-sm"
+                  >
+                    <CalendarCheck2 className="h-4 w-4" />
+                    <span>{t.downloadIcs}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       </section>
 
       {/* Date Proposals / Attendance Table section */}
-      <section className="mx-auto max-w-5xl px-4 pt-8 sm:px-6">
+      <section className="mx-auto max-w-5xl px-4 pt-7 sm:px-6 sm:pt-8">
         <div className="mb-3 flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
           <div>
             <div className="flex items-center gap-2.5">
@@ -426,35 +594,42 @@ export function EventView({ initialEvent, justCreated = false }: EventViewProps)
           <button
             type="button"
             onClick={handleDownloadCsv}
-            className="inline-flex cursor-pointer items-center justify-center gap-1.5 self-start rounded-md border border-slate-300 bg-[#eceeed] px-3.5 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-[#e1e4e2] sm:self-auto sm:text-sm"
+            className="inline-flex cursor-pointer items-center justify-center gap-1.5 self-start rounded-lg border border-slate-300 bg-[#eceeed] px-3.5 py-2 text-xs font-medium text-slate-700 transition-all hover:bg-[#e1e4e2] active:scale-[0.98] sm:self-auto sm:text-sm"
           >
             <Download className="h-3.5 w-3.5 text-slate-500" />
             <span>{t.downloadTable}</span>
           </button>
         </div>
 
+        {/* Mobile swipe hint */}
+        {event.participants.length >= 3 && (
+          <p className="mb-2 text-[11px] font-medium text-slate-400 sm:hidden">
+            ← {t.scrollTableHint} →
+          </p>
+        )}
+
         {/* Matrix table */}
-        <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-[0_1px_3px_rgba(0,0,0,0.04)]">
           <div className="table-scroll overflow-x-auto">
-            <table className="w-full min-w-[540px] border-collapse text-center text-sm">
+            <table className="w-full min-w-[560px] border-collapse text-center text-sm">
               <thead>
-                <tr className="border-b border-slate-200 bg-slate-50/70">
-                  <th className="sticky left-0 z-10 min-w-[140px] border-r border-slate-200 bg-slate-50 px-4 py-3 text-left font-bold text-slate-700">
+                <tr className="border-b border-slate-200 bg-slate-50/80">
+                  <th className="sticky left-0 z-10 min-w-[175px] border-r border-slate-200 bg-slate-50 px-4 py-3 text-left font-bold text-slate-700 sm:min-w-[205px]">
                     {t.scheduleColumn}
                   </th>
-                  <th className="w-16 border-r border-slate-200 px-3 py-3 font-bold text-slate-700">
+                  <th className="w-14 border-r border-slate-200 px-2.5 py-3 font-bold text-slate-700 sm:w-16">
                     ✓
                   </th>
-                  <th className="w-16 border-r border-slate-200 px-3 py-3 font-bold text-slate-700">
+                  <th className="w-14 border-r border-slate-200 px-2.5 py-3 font-bold text-slate-700 sm:w-16">
                     ?
                   </th>
-                  <th className="w-16 border-r border-slate-200 px-3 py-3 font-bold text-slate-700">
+                  <th className="w-14 border-r border-slate-200 px-2.5 py-3 font-bold text-slate-700 sm:w-16">
                     X
                   </th>
                   {event.participants.map((p) => (
                     <th
                       key={p.id}
-                      className="min-w-[92px] max-w-[140px] border-r border-slate-200 px-3 py-3 font-bold last:border-r-0"
+                      className="min-w-[88px] max-w-[140px] border-r border-slate-200 px-3 py-3 font-bold last:border-r-0"
                     >
                       <button
                         type="button"
@@ -476,38 +651,84 @@ export function EventView({ initialEvent, justCreated = false }: EventViewProps)
                     maybe: 0,
                     ng: 0,
                     isBest: false,
+                    okRatio: 0,
                   };
-                  const rowBg = stat.isBest
-                    ? "bg-[#eef9f0]"
-                    : "bg-white hover:bg-slate-50/40";
-                  const stickyBg = stat.isBest ? "bg-[#eef9f0]" : "bg-white";
+                  const isConfirmed = date.id === event.confirmedDateId;
+                  const rowBg = isConfirmed
+                    ? "bg-[#e3f6e6]"
+                    : stat.isBest
+                      ? "bg-[#eef9f0]"
+                      : "bg-white hover:bg-slate-50/50";
+                  const stickyBg = isConfirmed
+                    ? "bg-[#e3f6e6]"
+                    : stat.isBest
+                      ? "bg-[#eef9f0]"
+                      : "bg-white";
 
                   return (
                     <tr
                       key={date.id}
-                      className={`border-b border-slate-200 transition-colors ${rowBg}`}
+                      className={`group border-b border-slate-200 transition-colors ${rowBg}`}
                     >
                       <td
-                        className={`sticky left-0 z-10 border-r border-slate-200 px-4 py-3.5 text-left font-bold text-slate-700 ${stickyBg}`}
+                        className={`sticky left-0 z-10 border-r border-slate-200 px-4 py-3 text-left font-bold text-slate-700 ${stickyBg} ${
+                          isConfirmed
+                            ? "shadow-[inset_4px_0_0_0_#3fa435]"
+                            : ""
+                        }`}
                       >
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="whitespace-pre-line leading-snug">
-                            {date.label}
-                          </span>
-                          {stat.isBest && (
-                            <span className="rounded-full bg-[#3fa435]/15 px-1.5 py-0.5 text-[10px] font-bold text-[#247a1c]">
-                              {t.bestDateBadge}
-                            </span>
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="leading-snug whitespace-pre-line">
+                                {date.label}
+                              </span>
+                              {isConfirmed ? (
+                                <span className="inline-flex items-center gap-0.5 rounded-full bg-[#3fa435] px-1.5 py-0.5 text-[10px] font-bold text-white">
+                                  <CheckCircle2 className="h-2.5 w-2.5" />
+                                  <span>{t.confirmedBadge}</span>
+                                </span>
+                              ) : (
+                                stat.isBest && (
+                                  <span className="rounded-full bg-[#3fa435]/15 px-1.5 py-0.5 text-[10px] font-bold text-[#247a1c]">
+                                    {t.bestDateBadge}
+                                  </span>
+                                )
+                              )}
+                            </div>
+
+                            {/* Mini attendance ratio bar */}
+                            {event.participants.length > 0 && (
+                              <div className="mt-1.5 h-1 w-full max-w-[110px] overflow-hidden rounded-full bg-slate-200/70">
+                                <div
+                                  className="h-full rounded-full bg-[#3fa435] transition-all duration-300"
+                                  style={{ width: `${stat.okRatio}%` }}
+                                />
+                              </div>
+                            )}
+                          </div>
+
+                          {!isConfirmed && (
+                            <button
+                              type="button"
+                              disabled={confirmingDateId !== null}
+                              onClick={() =>
+                                handleConfirmDate(date.id, date.label)
+                              }
+                              className="shrink-0 cursor-pointer rounded-md border border-slate-200 bg-white/90 px-2 py-1 text-[11px] font-semibold text-slate-500 transition-all hover:border-[#3fa435] hover:bg-[#eef8ec] hover:text-[#236f1c] sm:opacity-70 sm:group-hover:opacity-100 disabled:opacity-40"
+                            >
+                              {t.confirmThisDate}
+                            </button>
                           )}
                         </div>
                       </td>
-                      <td className="border-r border-slate-200 px-3 py-3.5 font-semibold text-slate-700">
+                      <td className="border-r border-slate-200 px-2.5 py-3.5 font-semibold text-slate-700">
                         {stat.ok}
                       </td>
-                      <td className="border-r border-slate-200 px-3 py-3.5 font-medium text-slate-600">
+                      <td className="border-r border-slate-200 px-2.5 py-3.5 font-medium text-slate-600">
                         {stat.maybe}
                       </td>
-                      <td className="border-r border-slate-200 px-3 py-3.5 font-medium text-slate-600">
+                      <td className="border-r border-slate-200 px-2.5 py-3.5 font-medium text-slate-600">
                         {stat.ng}
                       </td>
                       {event.participants.map((p) => (
@@ -527,9 +748,9 @@ export function EventView({ initialEvent, justCreated = false }: EventViewProps)
                   <td className="sticky left-0 z-10 border-r border-slate-200 bg-white px-4 py-3.5 text-left font-bold text-slate-700">
                     {t.commentRow}
                   </td>
-                  <td className="border-r border-slate-200 px-3 py-3.5" />
-                  <td className="border-r border-slate-200 px-3 py-3.5" />
-                  <td className="border-r border-slate-200 px-3 py-3.5" />
+                  <td className="border-r border-slate-200 px-2.5 py-3.5" />
+                  <td className="border-r border-slate-200 px-2.5 py-3.5" />
+                  <td className="border-r border-slate-200 px-2.5 py-3.5" />
                   {event.participants.map((p) => (
                     <td
                       key={`comment-${p.id}`}
@@ -555,7 +776,7 @@ export function EventView({ initialEvent, justCreated = false }: EventViewProps)
           <button
             type="button"
             onClick={openAddForm}
-            className="flex h-40 w-40 cursor-pointer flex-col items-center justify-center rounded-full bg-[#3fa435] text-center text-lg leading-tight font-bold text-white shadow-md transition-all hover:scale-[1.03] hover:bg-[#338a2a] hover:shadow-lg active:scale-[0.98]"
+            className="flex h-40 w-40 cursor-pointer flex-col items-center justify-center rounded-full bg-[#3fa435] text-center text-lg leading-tight font-bold text-white shadow-md ring-4 ring-[#3fa435]/15 transition-all hover:scale-[1.04] hover:bg-[#338a2a] hover:shadow-lg hover:ring-[#3fa435]/25 active:scale-[0.97]"
           >
             <span>{t.addAttendanceLine1}</span>
             <span>{t.addAttendanceLine2}</span>
@@ -566,7 +787,7 @@ export function EventView({ initialEvent, justCreated = false }: EventViewProps)
         {formOpen && (
           <div
             ref={formRef}
-            className="mx-auto mt-10 max-w-2xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
+            className="animate-fade-slide mx-auto mt-10 max-w-2xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
           >
             <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/70 px-6 py-4">
               <h3 className="text-base font-bold text-slate-800">
@@ -587,7 +808,7 @@ export function EventView({ initialEvent, justCreated = false }: EventViewProps)
               </button>
             </div>
 
-            <form onSubmit={handleFormSubmit} className="space-y-6 p-6">
+            <form onSubmit={handleFormSubmit} className="space-y-6 p-5 sm:p-6">
               {/* Name */}
               <div>
                 <label
@@ -607,7 +828,7 @@ export function EventView({ initialEvent, justCreated = false }: EventViewProps)
                     if (formError) setFormError(null);
                   }}
                   placeholder={t.namePlaceholder}
-                  className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-800 outline-none focus:border-[#3fa435] focus:ring-2 focus:ring-[#3fa435]/15"
+                  className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-800 transition-colors outline-none focus:border-[#3fa435] focus:ring-2 focus:ring-[#3fa435]/15"
                 />
               </div>
 
@@ -621,21 +842,21 @@ export function EventView({ initialEvent, justCreated = false }: EventViewProps)
                     <button
                       type="button"
                       onClick={() => setAllStatus("ok")}
-                      className="cursor-pointer rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1 font-semibold text-emerald-700 hover:bg-emerald-100"
+                      className="cursor-pointer rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1 font-semibold text-emerald-700 transition-colors hover:bg-emerald-100 active:scale-95"
                     >
                       {t.setAllOk}
                     </button>
                     <button
                       type="button"
                       onClick={() => setAllStatus("maybe")}
-                      className="cursor-pointer rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1 font-semibold text-amber-700 hover:bg-amber-100"
+                      className="cursor-pointer rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1 font-semibold text-amber-700 transition-colors hover:bg-amber-100 active:scale-95"
                     >
                       {t.setAllMaybe}
                     </button>
                     <button
                       type="button"
                       onClick={() => setAllStatus("ng")}
-                      className="cursor-pointer rounded-md border border-slate-200 bg-slate-100 px-2.5 py-1 font-semibold text-slate-600 hover:bg-slate-200"
+                      className="cursor-pointer rounded-md border border-slate-200 bg-slate-100 px-2.5 py-1 font-semibold text-slate-600 transition-colors hover:bg-slate-200 active:scale-95"
                     >
                       {t.setAllNg}
                     </button>
@@ -662,7 +883,7 @@ export function EventView({ initialEvent, justCreated = false }: EventViewProps)
                                 [date.id]: "ok",
                               }))
                             }
-                            className={`inline-flex cursor-pointer items-center justify-center gap-1 rounded-lg border px-3.5 py-2 text-xs font-bold transition-all ${
+                            className={`inline-flex cursor-pointer items-center justify-center gap-1 rounded-lg border px-3.5 py-2.5 text-xs font-bold transition-all active:scale-95 sm:py-2 ${
                               current === "ok"
                                 ? "border-[#3fa435] bg-[#3fa435] text-white shadow-xs"
                                 : "border-slate-200 bg-white text-slate-500 hover:border-[#3fa435]/50 hover:text-[#2e7d26]"
@@ -680,7 +901,7 @@ export function EventView({ initialEvent, justCreated = false }: EventViewProps)
                                 [date.id]: "maybe",
                               }))
                             }
-                            className={`inline-flex cursor-pointer items-center justify-center gap-1 rounded-lg border px-3.5 py-2 text-xs font-bold transition-all ${
+                            className={`inline-flex cursor-pointer items-center justify-center gap-1 rounded-lg border px-3.5 py-2.5 text-xs font-bold transition-all active:scale-95 sm:py-2 ${
                               current === "maybe"
                                 ? "border-amber-500 bg-amber-500 text-white shadow-xs"
                                 : "border-slate-200 bg-white text-slate-500 hover:border-amber-400 hover:text-amber-600"
@@ -698,7 +919,7 @@ export function EventView({ initialEvent, justCreated = false }: EventViewProps)
                                 [date.id]: "ng",
                               }))
                             }
-                            className={`inline-flex cursor-pointer items-center justify-center gap-1 rounded-lg border px-3.5 py-2 text-xs font-bold transition-all ${
+                            className={`inline-flex cursor-pointer items-center justify-center gap-1 rounded-lg border px-3.5 py-2.5 text-xs font-bold transition-all active:scale-95 sm:py-2 ${
                               current === "ng"
                                 ? "border-slate-500 bg-slate-500 text-white shadow-xs"
                                 : "border-slate-200 bg-white text-slate-500 hover:border-slate-400 hover:text-slate-700"
@@ -732,7 +953,7 @@ export function EventView({ initialEvent, justCreated = false }: EventViewProps)
                   value={comment}
                   onChange={(e) => setComment(e.target.value)}
                   placeholder={t.commentPlaceholder}
-                  className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-800 outline-none focus:border-[#3fa435] focus:ring-2 focus:ring-[#3fa435]/15"
+                  className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-800 transition-colors outline-none focus:border-[#3fa435] focus:ring-2 focus:ring-[#3fa435]/15"
                 />
               </div>
 
@@ -775,7 +996,7 @@ export function EventView({ initialEvent, justCreated = false }: EventViewProps)
                   <button
                     type="submit"
                     disabled={saving || deleting}
-                    className="cursor-pointer rounded-lg bg-[#3fa435] px-6 py-2.5 text-sm font-bold text-white shadow-xs transition-colors hover:bg-[#338a2a] disabled:cursor-not-allowed disabled:opacity-60"
+                    className="cursor-pointer rounded-lg bg-[#3fa435] px-6 py-2.5 text-sm font-bold text-white shadow-xs transition-all hover:bg-[#338a2a] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60"
                   >
                     {saving
                       ? t.saving
@@ -789,6 +1010,45 @@ export function EventView({ initialEvent, justCreated = false }: EventViewProps)
           </div>
         )}
       </section>
+
+      {/* Mobile floating quick action bar (hidden when form is open) */}
+      {!formOpen && (
+        <div className="fixed inset-x-0 bottom-0 z-20 border-t border-slate-200/90 bg-white/95 px-4 py-3 backdrop-blur-md sm:hidden">
+          <div className="mx-auto flex max-w-md items-center gap-2.5">
+            <button
+              type="button"
+              onClick={handleCopyUrl}
+              className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-semibold text-slate-700 active:scale-95"
+            >
+              {copied ? (
+                <Check className="h-4 w-4 text-[#3fa435]" />
+              ) : (
+                <Copy className="h-4 w-4 text-slate-500" />
+              )}
+              <span>{copied ? t.copied : t.copyLink}</span>
+            </button>
+            <button
+              type="button"
+              onClick={openAddForm}
+              className="flex-1 cursor-pointer rounded-xl bg-[#3fa435] px-4 py-2.5 text-sm font-bold text-white shadow-xs active:scale-[0.98]"
+            >
+              {t.addFormTitle}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Floating toast notification */}
+      {toastMessage && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="animate-toast fixed bottom-20 left-1/2 z-40 flex items-center gap-2 rounded-full bg-slate-900/92 px-4 py-2.5 text-xs font-semibold text-white shadow-lg backdrop-blur-xs sm:bottom-6 sm:text-sm"
+        >
+          <CheckCircle2 className="h-4 w-4 shrink-0 text-[#5ed653]" />
+          <span className="whitespace-nowrap">{toastMessage}</span>
+        </div>
+      )}
     </div>
   );
 }
