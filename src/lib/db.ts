@@ -1,0 +1,439 @@
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { createClient, type Client } from "@libsql/client";
+import type {
+  AttendanceStatus,
+  EventDateItem,
+  EventDetail,
+  ParticipantItem,
+} from "./types";
+
+declare global {
+  // eslint-disable-next-line no-var
+  var __yoyakuClient: Client | undefined;
+  // eslint-disable-next-line no-var
+  var __yoyakuSchemaReady: Promise<void> | undefined;
+}
+
+function createDbClient(): Client {
+  const tursoUrl = process.env.TURSO_DATABASE_URL?.trim();
+  const tursoToken = process.env.TURSO_AUTH_TOKEN?.trim();
+
+  if (tursoUrl) {
+    return createClient({
+      url: tursoUrl,
+      authToken: tursoToken || undefined,
+    });
+  }
+
+  // Local development fallback: local SQLite file inside data/yoyaku.db
+  const dataDir = path.join(process.cwd(), "data");
+  if (!fs.existsSync(dataDir)) {
+    fs.mkdirSync(dataDir, { recursive: true });
+  }
+  const localDbPath = path.join(dataDir, "yoyaku.db");
+  const normalizedPath = localDbPath.replace(/\\/g, "/");
+  return createClient({
+    url: `file:${normalizedPath}`,
+  });
+}
+
+function getClient(): Client {
+  if (!globalThis.__yoyakuClient) {
+    globalThis.__yoyakuClient = createDbClient();
+  }
+  return globalThis.__yoyakuClient;
+}
+
+async function initSchema(client: Client): Promise<void> {
+  const statements = [
+    `CREATE TABLE IF NOT EXISTS events (
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      memo TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`,
+    `CREATE TABLE IF NOT EXISTS event_dates (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      event_id TEXT NOT NULL,
+      label TEXT NOT NULL,
+      sort_order INTEGER NOT NULL,
+      FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE CASCADE
+    )`,
+    `CREATE TABLE IF NOT EXISTS participants (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      event_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      comment TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE CASCADE
+    )`,
+    `CREATE TABLE IF NOT EXISTS responses (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      participant_id INTEGER NOT NULL,
+      date_id INTEGER NOT NULL,
+      status TEXT NOT NULL CHECK(status IN ('ok', 'maybe', 'ng')),
+      UNIQUE(participant_id, date_id),
+      FOREIGN KEY (participant_id) REFERENCES participants(id) ON DELETE CASCADE,
+      FOREIGN KEY (date_id) REFERENCES event_dates(id) ON DELETE CASCADE
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_event_dates_event_id ON event_dates(event_id, sort_order)`,
+    `CREATE INDEX IF NOT EXISTS idx_participants_event_id ON participants(event_id, id)`,
+    `CREATE INDEX IF NOT EXISTS idx_responses_participant_id ON responses(participant_id)`,
+  ];
+
+  await client.batch(statements, "write");
+}
+
+async function getReadyClient(): Promise<Client> {
+  const client = getClient();
+  if (!globalThis.__yoyakuSchemaReady) {
+    globalThis.__yoyakuSchemaReady = initSchema(client).catch((err) => {
+      globalThis.__yoyakuSchemaReady = undefined;
+      throw err;
+    });
+  }
+  await globalThis.__yoyakuSchemaReady;
+  return client;
+}
+
+function generateEventId(): string {
+  return crypto.randomBytes(9).toString("base64url");
+}
+
+function isValidStatus(value: unknown): value is AttendanceStatus {
+  return value === "ok" || value === "maybe" || value === "ng";
+}
+
+export async function getEventById(
+  eventId: string
+): Promise<EventDetail | null> {
+  const client = await getReadyClient();
+
+  const eventRes = await client.execute({
+    sql: `SELECT id, title, memo, created_at, updated_at FROM events WHERE id = ?`,
+    args: [eventId],
+  });
+
+  const eventRow = eventRes.rows[0];
+  if (!eventRow) {
+    return null;
+  }
+
+  const [datesRes, participantsRes, responsesRes] = await Promise.all([
+    client.execute({
+      sql: `SELECT id, label, sort_order FROM event_dates WHERE event_id = ? ORDER BY sort_order ASC, id ASC`,
+      args: [eventId],
+    }),
+    client.execute({
+      sql: `SELECT id, name, comment, created_at, updated_at FROM participants WHERE event_id = ? ORDER BY id ASC`,
+      args: [eventId],
+    }),
+    client.execute({
+      sql: `SELECT r.participant_id, r.date_id, r.status
+            FROM responses r
+            INNER JOIN participants p ON p.id = r.participant_id
+            WHERE p.event_id = ?`,
+      args: [eventId],
+    }),
+  ]);
+
+  const dates: EventDateItem[] = datesRes.rows.map((row) => ({
+    id: Number(row.id),
+    label: String(row.label),
+    sortOrder: Number(row.sort_order),
+  }));
+
+  const responsesByParticipant = new Map<
+    number,
+    Record<number, AttendanceStatus>
+  >();
+  for (const row of responsesRes.rows) {
+    const pid = Number(row.participant_id);
+    const did = Number(row.date_id);
+    const status = String(row.status);
+    let map = responsesByParticipant.get(pid);
+    if (!map) {
+      map = {};
+      responsesByParticipant.set(pid, map);
+    }
+    if (isValidStatus(status)) {
+      map[did] = status;
+    }
+  }
+
+  const participants: ParticipantItem[] = participantsRes.rows.map((row) => {
+    const pid = Number(row.id);
+    return {
+      id: pid,
+      name: String(row.name),
+      comment: String(row.comment),
+      responses: responsesByParticipant.get(pid) ?? {},
+      createdAt: String(row.created_at),
+      updatedAt: String(row.updated_at),
+    };
+  });
+
+  return {
+    id: String(eventRow.id),
+    title: String(eventRow.title),
+    memo: String(eventRow.memo),
+    dates,
+    participants,
+    createdAt: String(eventRow.created_at),
+    updatedAt: String(eventRow.updated_at),
+  };
+}
+
+export async function createEvent(input: {
+  title: string;
+  memo: string;
+  dates: string[];
+}): Promise<EventDetail> {
+  const client = await getReadyClient();
+  const id = generateEventId();
+  const now = new Date().toISOString();
+
+  const tx = await client.transaction("write");
+  try {
+    await tx.execute({
+      sql: `INSERT INTO events (id, title, memo, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`,
+      args: [id, input.title, input.memo, now, now],
+    });
+
+    for (let index = 0; index < input.dates.length; index += 1) {
+      await tx.execute({
+        sql: `INSERT INTO event_dates (event_id, label, sort_order) VALUES (?, ?, ?)`,
+        args: [id, input.dates[index], index],
+      });
+    }
+
+    await tx.commit();
+  } catch (err) {
+    await tx.rollback();
+    throw err;
+  }
+
+  const created = await getEventById(id);
+  if (!created) {
+    throw new Error("Failed to load created event");
+  }
+  return created;
+}
+
+export async function updateEvent(
+  eventId: string,
+  input: {
+    title: string;
+    memo: string;
+    dates: Array<{ id?: number; label: string }>;
+  }
+): Promise<EventDetail | null> {
+  const client = await getReadyClient();
+  const existing = await getEventById(eventId);
+  if (!existing) {
+    return null;
+  }
+
+  const existingDateIds = new Set(existing.dates.map((d) => d.id));
+  const keptDateIds = new Set<number>();
+  const now = new Date().toISOString();
+
+  const tx = await client.transaction("write");
+  try {
+    await tx.execute({
+      sql: `UPDATE events SET title = ?, memo = ?, updated_at = ? WHERE id = ?`,
+      args: [input.title, input.memo, now, eventId],
+    });
+
+    for (let index = 0; index < input.dates.length; index += 1) {
+      const item = input.dates[index];
+      if (item.id && existingDateIds.has(item.id)) {
+        await tx.execute({
+          sql: `UPDATE event_dates SET label = ?, sort_order = ? WHERE id = ? AND event_id = ?`,
+          args: [item.label, index, item.id, eventId],
+        });
+        keptDateIds.add(item.id);
+      } else {
+        await tx.execute({
+          sql: `INSERT INTO event_dates (event_id, label, sort_order) VALUES (?, ?, ?)`,
+          args: [eventId, item.label, index],
+        });
+      }
+    }
+
+    for (const oldId of existingDateIds) {
+      if (!keptDateIds.has(oldId)) {
+        await tx.execute({
+          sql: `DELETE FROM responses WHERE date_id = ?`,
+          args: [oldId],
+        });
+        await tx.execute({
+          sql: `DELETE FROM event_dates WHERE id = ? AND event_id = ?`,
+          args: [oldId, eventId],
+        });
+      }
+    }
+
+    await tx.commit();
+  } catch (err) {
+    await tx.rollback();
+    throw err;
+  }
+
+  return getEventById(eventId);
+}
+
+export async function addParticipant(
+  eventId: string,
+  input: {
+    name: string;
+    comment: string;
+    responses: Record<number, AttendanceStatus>;
+  }
+): Promise<EventDetail | null> {
+  const client = await getReadyClient();
+  const existing = await getEventById(eventId);
+  if (!existing) {
+    return null;
+  }
+
+  const validDateIds = new Set(existing.dates.map((d) => d.id));
+  const now = new Date().toISOString();
+
+  const tx = await client.transaction("write");
+  try {
+    const result = await tx.execute({
+      sql: `INSERT INTO participants (event_id, name, comment, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`,
+      args: [eventId, input.name, input.comment, now, now],
+    });
+
+    const participantId = Number(result.lastInsertRowid);
+    for (const [dateIdStr, status] of Object.entries(input.responses)) {
+      const dateId = Number(dateIdStr);
+      if (validDateIds.has(dateId) && isValidStatus(status)) {
+        await tx.execute({
+          sql: `INSERT INTO responses (participant_id, date_id, status) VALUES (?, ?, ?)`,
+          args: [participantId, dateId, status],
+        });
+      }
+    }
+
+    await tx.execute({
+      sql: `UPDATE events SET updated_at = ? WHERE id = ?`,
+      args: [now, eventId],
+    });
+
+    await tx.commit();
+  } catch (err) {
+    await tx.rollback();
+    throw err;
+  }
+
+  return getEventById(eventId);
+}
+
+export async function updateParticipant(
+  eventId: string,
+  participantId: number,
+  input: {
+    name: string;
+    comment: string;
+    responses: Record<number, AttendanceStatus>;
+  }
+): Promise<EventDetail | null> {
+  const client = await getReadyClient();
+  const existing = await getEventById(eventId);
+  if (!existing) {
+    return null;
+  }
+
+  const participantExists = existing.participants.some(
+    (p) => p.id === participantId
+  );
+  if (!participantExists) {
+    return null;
+  }
+
+  const validDateIds = new Set(existing.dates.map((d) => d.id));
+  const now = new Date().toISOString();
+
+  const tx = await client.transaction("write");
+  try {
+    await tx.execute({
+      sql: `UPDATE participants SET name = ?, comment = ?, updated_at = ? WHERE id = ? AND event_id = ?`,
+      args: [input.name, input.comment, now, participantId, eventId],
+    });
+
+    await tx.execute({
+      sql: `DELETE FROM responses WHERE participant_id = ?`,
+      args: [participantId],
+    });
+
+    for (const [dateIdStr, status] of Object.entries(input.responses)) {
+      const dateId = Number(dateIdStr);
+      if (validDateIds.has(dateId) && isValidStatus(status)) {
+        await tx.execute({
+          sql: `INSERT INTO responses (participant_id, date_id, status) VALUES (?, ?, ?)`,
+          args: [participantId, dateId, status],
+        });
+      }
+    }
+
+    await tx.execute({
+      sql: `UPDATE events SET updated_at = ? WHERE id = ?`,
+      args: [now, eventId],
+    });
+
+    await tx.commit();
+  } catch (err) {
+    await tx.rollback();
+    throw err;
+  }
+
+  return getEventById(eventId);
+}
+
+export async function deleteParticipant(
+  eventId: string,
+  participantId: number
+): Promise<EventDetail | null> {
+  const client = await getReadyClient();
+  const existing = await getEventById(eventId);
+  if (!existing) {
+    return null;
+  }
+
+  const participantExists = existing.participants.some(
+    (p) => p.id === participantId
+  );
+  if (!participantExists) {
+    return null;
+  }
+
+  const now = new Date().toISOString();
+  const tx = await client.transaction("write");
+  try {
+    await tx.execute({
+      sql: `DELETE FROM responses WHERE participant_id = ?`,
+      args: [participantId],
+    });
+    await tx.execute({
+      sql: `DELETE FROM participants WHERE id = ? AND event_id = ?`,
+      args: [participantId, eventId],
+    });
+    await tx.execute({
+      sql: `UPDATE events SET updated_at = ? WHERE id = ?`,
+      args: [now, eventId],
+    });
+    await tx.commit();
+  } catch (err) {
+    await tx.rollback();
+    throw err;
+  }
+
+  return getEventById(eventId);
+}
