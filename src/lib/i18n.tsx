@@ -18,20 +18,50 @@ export interface Dictionary {
   heroTitle: string;
   heroSubtitle: string;
   step1Title: string;
+  step1Subtitle: string;
+  requiredBadge: string;
   eventTitleLabel: string;
   eventTitlePlaceholder: string;
   memoLabel: string;
   memoOptional: string;
   memoPlaceholder: string;
   step2Title: string;
+  step2Subtitle: string;
+  selectedCountBadge: (count: number) => string;
+  modeCardView: string;
+  modeBulkText: string;
+  bulkTextBanner: string;
   datesHint: string;
   datesPlaceholder: string;
   calendarHelperTitle: string;
   defaultTimeLabel: string;
-  timePresets: { label: string; value: string }[];
+  timePresets: { label: string; sublabel?: string; value: string }[];
+  autoWeekdayToggle: string;
+  weekdayGroupLabel: string;
+  weekendGroupLabel: string;
+  weekdayTimePresets: { label: string; sublabel?: string; value: string }[];
+  weekendTimePresets: { label: string; sublabel?: string; value: string }[];
+  applyAutoTimeToAll: (weekdayLabel: string, weekendLabel: string) => string;
+  toastAppliedAutoTimeAll: (weekdayLabel: string, weekendLabel: string) => string;
   customTimePlaceholder: string;
+  applyTimeToAll: (presetLabel: string) => string;
   clearDates: string;
+  emptyDatesTitle: string;
+  emptyDatesDesc: string;
+  calendarLegendSelected: string;
+  calendarLegendUnselected: string;
+  calendarTapHint: string;
   step3Title: string;
+  step3Subtitle: string;
+  previewParticipantBtn: string;
+  previewModalBadge: string;
+  previewModalTitle: string;
+  previewDatesHeading: string;
+  previewEmptyTitle: string;
+  previewEmptyDates: string;
+  closeModal: string;
+  toastAppliedTimeAll: (presetLabel: string) => string;
+  toastClearedDates: string;
   createEventButton: string;
   creatingEventButton: string;
   recentEventsTitle: string;
@@ -125,30 +155,76 @@ const dictionaries: Record<Locale, Dictionary> = {
     appName: "Yoyaku",
     tagline: "간편 일정 조율",
     newEventBtn: "새 일정 만들기",
-    heroTitle: "로그인 없이 10초 만에 모임 일정 정하기",
+    heroTitle: "이벤트 일정 조율 만들기",
     heroSubtitle:
-      "이벤트를 만들고 URL만 공유하면 멤버들이 바로 참석 여부를 입력할 수 있어요.",
-    step1Title: "이벤트 이름과 메모",
+      "달력에서 탭하기만 하면 보기 쉽고 정확한 후보 리스트가 자동으로 완성됩니다.",
+    step1Title: "이벤트 이름 · 메모",
+    step1Subtitle: "참가자에게 표시될 제목과 안내 문구를 입력합니다",
+    requiredBadge: "필수",
     eventTitleLabel: "이벤트 이름",
-    eventTitlePlaceholder: "예: 12/24 크리스마스 홈파티, 팀 회식",
-    memoLabel: "메모",
+    eventTitlePlaceholder: "예: 연말 송년회 · 팀 디너 모임",
+    memoLabel: "메모 · 장소 안내",
     memoOptional: "(선택)",
-    memoPlaceholder: "예: 장소, 예산, 준비물 등 멤버들에게 전할 내용",
-    step2Title: "후보 날짜 / 시간",
+    memoPlaceholder: "예: 강남역 근처 식당 예정입니다. 편한 날짜를 선택해 주세요!",
+    step2Title: "일정 후보",
+    step2Subtitle:
+      "오른쪽 달력에서 날짜를 탭해 추가하거나, 리스트에서 바로 시간을 조정할 수 있습니다.",
+    selectedCountBadge: (count) => `${count}건 선택됨`,
+    modeCardView: "카드 보기",
+    modeBulkText: "텍스트 일괄 편집",
+    bulkTextBanner:
+      "한 줄에 하나씩 입력해 주세요. 카드 보기로 돌아가면 자동으로 날짜순 정렬됩니다.",
     datesHint:
       "한 줄에 하나씩 후보 일정을 입력하세요. 오른쪽 달력을 클릭하면 자동으로 추가됩니다.",
     datesPlaceholder: "12/24(목) 19:00~\n12/25(금) 19:00~\n12/26(토) 18:00~",
     calendarHelperTitle: "달력에서 빠르게 추가",
-    defaultTimeLabel: "기본 시간",
+    defaultTimeLabel: "추가 시 기본 시간",
     timePresets: [
-      { label: "19:00~", value: "19:00~" },
-      { label: "12:00~", value: "12:00~" },
-      { label: "20:00~", value: "20:00~" },
-      { label: "시간 없음", value: "" },
+      { label: "19:00~", sublabel: "기본 저녁", value: "19:00~" },
+      { label: "19:30~", sublabel: "퇴근 후", value: "19:30~" },
+      { label: "20:00~", sublabel: "늦은 저녁", value: "20:00~" },
+      { label: "12:00~", sublabel: "주말 런치", value: "12:00~" },
+      { label: "17:00~", sublabel: "이른 저녁", value: "17:00~" },
+      { label: "지정 없음", sublabel: "날짜만", value: "" },
     ],
-    customTimePlaceholder: "직접 입력 (예: 18:30~)",
-    clearDates: "전체 지우기",
-    step3Title: "출결표 생성",
+    autoWeekdayToggle: "요일별 자동",
+    weekdayGroupLabel: "평일 (월–금)",
+    weekendGroupLabel: "주말 (토·일)",
+    weekdayTimePresets: [
+      { label: "19:00~", value: "19:00~" },
+      { label: "19:30~", value: "19:30~" },
+      { label: "20:00~", value: "20:00~" },
+      { label: "지정 없음", value: "" },
+    ],
+    weekendTimePresets: [
+      { label: "12:00~", sublabel: "런치", value: "12:00~" },
+      { label: "17:00~", sublabel: "이른 저녁", value: "17:00~" },
+      { label: "18:00~", sublabel: "저녁", value: "18:00~" },
+      { label: "종일", value: "종일" },
+    ],
+    applyAutoTimeToAll: (wd, we) => `요일별 자동 일괄 적용 (${wd} / ${we})`,
+    toastAppliedAutoTimeAll: (wd, we) =>
+      `요일별 자동 시간(평일 ${wd} · 주말 ${we})을 적용했습니다`,
+    customTimePlaceholder: "시간 입력 (예: 19:00~)",
+    applyTimeToAll: (presetLabel) => `모든 후보에 「${presetLabel}」 일괄 적용`,
+    clearDates: "모두 지우기",
+    emptyDatesTitle: "아직 선택된 일정 후보가 없습니다",
+    emptyDatesDesc: "달력의 날짜를 탭해 후보를 추가해 주세요",
+    calendarLegendSelected: "선택됨",
+    calendarLegendUnselected: "미선택",
+    calendarTapHint: "탭하여 추가/해제",
+    step3Title: "이벤트 페이지 만들기",
+    step3Subtitle: "생성 즉시 공유용 URL이 발급됩니다 (회원가입 불필요)",
+    previewParticipantBtn: "참가자 화면 미리보기",
+    previewModalBadge: "미리보기",
+    previewModalTitle: "참가자에게 보이는 응답 화면",
+    previewDatesHeading: "일정 후보 (응답 예시)",
+    previewEmptyTitle: "이벤트 제목을 입력해 주세요",
+    previewEmptyDates: "달력에서 일정 후보를 1개 이상 선택하면 여기에 표시됩니다.",
+    closeModal: "닫기",
+    toastAppliedTimeAll: (presetLabel) =>
+      `모든 후보에 「${presetLabel}」 시간을 적용했습니다`,
+    toastClearedDates: "일정 후보를 모두 초기화했습니다",
     createEventButton: "출결표 만들기",
     creatingEventButton: "생성 중...",
     recentEventsTitle: "최근 만든 · 방문한 일정",
@@ -241,31 +317,77 @@ const dictionaries: Record<Locale, Dictionary> = {
     appName: "Yoyaku",
     tagline: "かんたん日程調整",
     newEventBtn: "新しくつくる",
-    heroTitle: "ログイン不要・10秒で日程調整",
+    heroTitle: "イベントの日程調整を作成",
     heroSubtitle:
-      "イベントを作ってURLを共有するだけ。メンバーはすぐに出欠を入力できます。",
+      "カレンダーからタップするだけで、見やすく正確な候補リストを自動作成できます。",
     step1Title: "イベント名・メモ",
+    step1Subtitle: "参加者に表示されるタイトルと案内文を入力します",
+    requiredBadge: "必須",
     eventTitleLabel: "イベント名",
-    eventTitlePlaceholder: "例：12/24クリスマス会 ホムパ、歓送迎会",
-    memoLabel: "メモ",
+    eventTitlePlaceholder: "例：忘年会・年末ディナー会",
+    memoLabel: "メモ・場所の案内",
     memoOptional: "（任意）",
-    memoPlaceholder: "例：場所や予算、持ち物などメンバーへの連絡事項",
+    memoPlaceholder: "例：渋谷駅周辺のお店を予定しています。ご都合の良い日を教えてください！",
     step2Title: "日程候補",
+    step2Subtitle:
+      "右のカレンダーから日付をタップして追加、またはリスト上で直接時間を調整できます。",
+    selectedCountBadge: (count) => `${count}件選択中`,
+    modeCardView: "カード表示",
+    modeBulkText: "テキスト一括編集",
+    bulkTextBanner:
+      "1行に1つずつ入力してください。カード表示に戻すと自動で整列されます。",
     datesHint:
       "1行に1つずつ候補日時を入力してください。右のカレンダーをクリックしても追加できます。",
     datesPlaceholder: "12/24(木) 19:00~\n12/25(金) 19:00~\n12/26(土) 18:00~",
     calendarHelperTitle: "カレンダーから追加",
-    defaultTimeLabel: "デフォルト時刻",
+    defaultTimeLabel: "追加時のデフォルト時間",
     timePresets: [
-      { label: "19:00~", value: "19:00~" },
-      { label: "12:00~", value: "12:00~" },
-      { label: "20:00~", value: "20:00~" },
-      { label: "時刻なし", value: "" },
+      { label: "19:00~", sublabel: "定番・夜", value: "19:00~" },
+      { label: "19:30~", sublabel: "仕事帰り", value: "19:30~" },
+      { label: "20:00~", sublabel: "遅め開始", value: "20:00~" },
+      { label: "12:00~", sublabel: "週末ランチ", value: "12:00~" },
+      { label: "17:00~", sublabel: "早め夕方", value: "17:00~" },
+      { label: "指定なし", sublabel: "日付のみ", value: "" },
     ],
-    customTimePlaceholder: "自由入力（例：18:30~）",
+    autoWeekdayToggle: "曜日別自動",
+    weekdayGroupLabel: "平日 (月〜金)",
+    weekendGroupLabel: "土日 (週末)",
+    weekdayTimePresets: [
+      { label: "19:00~", value: "19:00~" },
+      { label: "19:30~", value: "19:30~" },
+      { label: "20:00~", value: "20:00~" },
+      { label: "指定なし", value: "" },
+    ],
+    weekendTimePresets: [
+      { label: "12:00~", sublabel: "ランチ", value: "12:00~" },
+      { label: "17:00~", sublabel: "早め夕方", value: "17:00~" },
+      { label: "18:00~", sublabel: "夕方", value: "18:00~" },
+      { label: "終日", value: "終日" },
+    ],
+    applyAutoTimeToAll: (wd, we) => `曜日別自動を一括適用 (${wd} / ${we})`,
+    toastAppliedAutoTimeAll: (wd, we) =>
+      `曜日別自動時間（平日 ${wd}・土日 ${we}）を適用しました`,
+    customTimePlaceholder: "時間（例：19:00~）",
+    applyTimeToAll: (presetLabel) => `全ての候補に「${presetLabel}」を一括適用`,
     clearDates: "すべてクリア",
-    step3Title: "出欠表を作成",
-    createEventButton: "出欠表をつくる",
+    emptyDatesTitle: "日程候補がまだ選択されていません",
+    emptyDatesDesc: "カレンダーの日付をタップして候補を追加してください",
+    calendarLegendSelected: "選択済み",
+    calendarLegendUnselected: "未選択",
+    calendarTapHint: "タップで追加/解除",
+    step3Title: "イベントページを作成",
+    step3Subtitle: "作成後すぐに共有用URLが発行されます（登録不要）",
+    previewParticipantBtn: "参加者画面をプレビュー",
+    previewModalBadge: "プレビュー",
+    previewModalTitle: "参加者から見た回答画面",
+    previewDatesHeading: "日程候補（回答イメージ）",
+    previewEmptyTitle: "イベント名を入力してください",
+    previewEmptyDates: "カレンダーから日程候補を1件以上選択するとここに表示されます。",
+    closeModal: "閉じる",
+    toastAppliedTimeAll: (presetLabel) =>
+      `全ての候補に「${presetLabel}」を適用しました`,
+    toastClearedDates: "日程候補をすべてクリアしました",
+    createEventButton: "出欠表を作成する",
     creatingEventButton: "作成中...",
     recentEventsTitle: "最近作成した・見たイベント",
     recentEventsEmpty: "最近のイベントはありません。",
@@ -357,30 +479,75 @@ const dictionaries: Record<Locale, Dictionary> = {
     appName: "Yoyaku",
     tagline: "Easy Schedule Poll",
     newEventBtn: "New Event",
-    heroTitle: "Coordinate schedules in 10 seconds",
+    heroTitle: "Create a Schedule Poll",
     heroSubtitle:
-      "Create an event, share the link, and let everyone enter their availability — no sign-up required.",
+      "Just tap dates on the calendar to build a clean, structured list of options automatically.",
     step1Title: "Event Name & Memo",
+    step1Subtitle: "Enter the title and note shown to your participants",
+    requiredBadge: "Required",
     eventTitleLabel: "Event Name",
-    eventTitlePlaceholder: "e.g., 12/24 Christmas Party, Team Dinner",
-    memoLabel: "Memo",
+    eventTitlePlaceholder: "e.g., Year-End Team Dinner",
+    memoLabel: "Memo & Location",
     memoOptional: "(optional)",
-    memoPlaceholder: "e.g., Location, budget, notes for participants",
+    memoPlaceholder: "e.g., Planning a restaurant near downtown. Let us know what works!",
     step2Title: "Date Proposals",
+    step2Subtitle:
+      "Tap dates on the calendar to add them, or fine-tune times directly on each card.",
+    selectedCountBadge: (count) => `${count} selected`,
+    modeCardView: "Card View",
+    modeBulkText: "Bulk Text Edit",
+    bulkTextBanner:
+      "Enter one option per line. Switching back to Card View sorts them automatically.",
     datesHint:
       "Enter one candidate date/time per line, or click dates on the calendar to append them.",
     datesPlaceholder: "12/24 (Thu) 19:00~\n12/25 (Fri) 19:00~\n12/26 (Sat) 18:00~",
     calendarHelperTitle: "Quick-add from calendar",
-    defaultTimeLabel: "Default time",
+    defaultTimeLabel: "Default time when adding",
     timePresets: [
-      { label: "19:00~", value: "19:00~" },
-      { label: "12:00~", value: "12:00~" },
-      { label: "20:00~", value: "20:00~" },
-      { label: "No time", value: "" },
+      { label: "19:00~", sublabel: "Dinner", value: "19:00~" },
+      { label: "19:30~", sublabel: "After work", value: "19:30~" },
+      { label: "20:00~", sublabel: "Late", value: "20:00~" },
+      { label: "12:00~", sublabel: "Lunch", value: "12:00~" },
+      { label: "17:00~", sublabel: "Early dinner", value: "17:00~" },
+      { label: "None", sublabel: "Date only", value: "" },
     ],
-    customTimePlaceholder: "Custom (e.g., 18:30~)",
+    autoWeekdayToggle: "Auto by day",
+    weekdayGroupLabel: "Weekdays (Mon–Fri)",
+    weekendGroupLabel: "Weekend (Sat–Sun)",
+    weekdayTimePresets: [
+      { label: "19:00~", value: "19:00~" },
+      { label: "19:30~", value: "19:30~" },
+      { label: "20:00~", value: "20:00~" },
+      { label: "None", value: "" },
+    ],
+    weekendTimePresets: [
+      { label: "12:00~", sublabel: "Lunch", value: "12:00~" },
+      { label: "17:00~", sublabel: "Early", value: "17:00~" },
+      { label: "18:00~", sublabel: "Evening", value: "18:00~" },
+      { label: "All day", value: "All day" },
+    ],
+    applyAutoTimeToAll: (wd, we) => `Apply auto times (${wd} / ${we})`,
+    toastAppliedAutoTimeAll: (wd, we) =>
+      `Applied auto times (Weekday ${wd} · Weekend ${we})`,
+    customTimePlaceholder: "Time (e.g., 19:00~)",
+    applyTimeToAll: (presetLabel) => `Apply "${presetLabel}" to all`,
     clearDates: "Clear all",
+    emptyDatesTitle: "No date options selected yet",
+    emptyDatesDesc: "Tap dates on the calendar to add candidate options",
+    calendarLegendSelected: "Selected",
+    calendarLegendUnselected: "Unselected",
+    calendarTapHint: "Tap to add/remove",
     step3Title: "Create Event Page",
+    step3Subtitle: "A shareable URL is created immediately (no sign-up required)",
+    previewParticipantBtn: "Preview Participant View",
+    previewModalBadge: "Preview",
+    previewModalTitle: "Participant Response View",
+    previewDatesHeading: "Date Proposals (Response Preview)",
+    previewEmptyTitle: "Enter an event title",
+    previewEmptyDates: "Select at least one date on the calendar to preview it here.",
+    closeModal: "Close",
+    toastAppliedTimeAll: (presetLabel) => `Applied "${presetLabel}" to all options`,
+    toastClearedDates: "Cleared all date options",
     createEventButton: "Create Attendance Table",
     creatingEventButton: "Creating...",
     recentEventsTitle: "Recently Created & Visited",

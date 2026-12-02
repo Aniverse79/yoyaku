@@ -15,28 +15,28 @@ export function Header() {
   const { locale, setLocale, t } = useI18n();
 
   return (
-    <header className="sticky top-0 z-30 bg-[#36a12d] text-white shadow-xs">
-      <div className="mx-auto flex h-14 max-w-5xl items-center justify-between px-4 sm:px-6">
+    <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/95 backdrop-blur-md">
+      <div className="mx-auto flex h-16 max-w-4xl items-center justify-between gap-3 px-4 sm:px-6">
         <Link
           href="/"
-          className="group flex items-center gap-2 text-white transition-opacity hover:opacity-95"
+          className="group flex min-w-0 items-center gap-2.5 transition-opacity hover:opacity-90"
         >
-          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/18 text-white transition-transform group-hover:scale-105">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-green-600 text-white shadow-sm shadow-green-600/20 transition-transform group-hover:scale-105">
             <CalendarCheck2 className="h-4.5 w-4.5" strokeWidth={2.3} />
           </span>
-          <div className="flex items-baseline gap-2">
-            <span className="text-xl font-extrabold tracking-tight text-white">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="text-lg font-extrabold tracking-tight text-slate-900">
               {t.appName}
             </span>
-            <span className="hidden text-xs font-medium text-white/80 sm:inline">
+            <span className="hidden rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700 sm:inline-flex">
               {t.tagline}
             </span>
           </div>
         </Link>
 
-        <div className="flex items-center gap-2 sm:gap-3">
+        <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
           <div
-            className="flex items-center rounded-full bg-black/15 p-0.5 text-xs"
+            className="flex items-center rounded-xl bg-slate-100 p-1 text-xs"
             role="group"
             aria-label="Language switcher"
           >
@@ -47,10 +47,10 @@ export function Header() {
                   key={opt.code}
                   type="button"
                   onClick={() => setLocale(opt.code)}
-                  className={`cursor-pointer rounded-full px-2.5 py-1 font-semibold transition-colors ${
+                  className={`cursor-pointer rounded-lg px-2.5 py-1 font-semibold transition-all ${
                     active
-                      ? "bg-white text-[#277b20] shadow-xs"
-                      : "text-white/90 hover:text-white"
+                      ? "bg-white text-slate-900 shadow-2xs"
+                      : "text-slate-500 hover:text-slate-800"
                   }`}
                 >
                   {opt.label}
@@ -61,9 +61,9 @@ export function Header() {
 
           <Link
             href="/"
-            className="inline-flex items-center gap-1 rounded-lg bg-white px-3 py-1.5 text-xs font-bold text-[#277b20] shadow-2xs transition-all hover:bg-[#f2fbf1] active:scale-95 sm:text-sm"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 transition-all hover:border-slate-300 hover:bg-slate-100 active:scale-[0.98] sm:text-sm"
           >
-            <Plus className="h-3.5 w-3.5" strokeWidth={2.5} />
+            <Plus className="h-3.5 w-3.5 text-green-600" strokeWidth={2.6} />
             <span className="hidden sm:inline">{t.newEventBtn}</span>
           </Link>
         </div>

@@ -1,17 +1,19 @@
 @import "tailwindcss";
 
 :root {
-  --brand-green: #3fa435;
-  --brand-green-dark: #338a2a;
-  --brand-green-soft: #eef8ec;
-  --surface-muted: #f6f7f6;
+  --brand-green: #16a34a;
+  --brand-green-dark: #15803d;
+  --brand-green-soft: #ecfdf5;
+  --surface-canvas: #f8fafc;
 }
 
 body {
-  background-color: #ffffff;
-  color: #33383b;
+  background-color: #f8fafc;
+  color: #0f172a;
   font-family:
+    "Inter",
     "Pretendard",
+    "Noto Sans JP",
     "Noto Sans KR",
     "Hiragino Sans",
     "Yu Gothic",
@@ -21,6 +23,7 @@ body {
     Roboto,
     sans-serif;
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 /* Smooth entrance animations */
@@ -38,7 +41,7 @@ body {
 @keyframes popIn {
   0% {
     opacity: 0;
-    transform: scale(0.95);
+    transform: scale(0.96);
   }
   100% {
     opacity: 1;
@@ -58,11 +61,11 @@ body {
 }
 
 .animate-fade-slide {
-  animation: fadeSlideUp 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: fadeSlideUp 0.24s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .animate-pop {
-  animation: popIn 0.24s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: popIn 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .animate-toast {
@@ -75,15 +78,15 @@ body {
 }
 
 .table-scroll::-webkit-scrollbar-track {
-  background: #f1f3f2;
+  background: #f1f5f9;
   border-radius: 9999px;
 }
 
 .table-scroll::-webkit-scrollbar-thumb {
-  background: #cfd5d1;
+  background: #cbd5e1;
   border-radius: 9999px;
 }
 
 .table-scroll::-webkit-scrollbar-thumb:hover {
-  background: #aeb8b1;
+  background: #94a3b8;
 }
